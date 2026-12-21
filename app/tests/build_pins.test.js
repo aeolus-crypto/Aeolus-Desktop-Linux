@@ -1,0 +1,70 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+function env() {
+  const out = {};
+  for (const l of read('linux/deps.env').split('\n')) {
+    const m = /^([A-Z0-9_]+)=("?)(.*?)\2(\s+#.*)?$/.exec(l.trim());
+    if (m) out[m[1]] = m[3];
+  }
+  return out;
+}
+const ver = (v) => v.split('.').map(Number);
+const atLeast = (v, min) => { const a = ver(v), b = ver(min); for (let i = 0; i < b.length; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; return true; };
+
+test('every dependency is pinned by sha256 to https sources', () => {
+  const e = env();
+  for (const n of ['OPENSSL', 'SODIUM', 'EXPAT', 'UNBOUND', 'ZEROMQ', 'BOOST', 'LIBEVENT', 'TOR']) {
+    assert.match(e[n + '_SHA256'] || '', /^[0-9a-f]{64}$/, n + ' sha256');
+    assert.ok(e[n + '_FILE'] && e[n + '_VERSION'], n + ' file/version');
+    const urls = (e[n + '_URLS'] || '').split(/\s+/).filter(Boolean);
+    assert.ok(urls.length, n + ' urls');
+    for (const u of urls) assert.match(u, /^https:\/\//, n + ' ' + u);
+  }
+});
+
+test('security-relevant versions are current', () => {
+  const e = env();
+  assert.ok(atLeast(e.OPENSSL_VERSION, '3.5.10') && !e.OPENSSL_VERSION.startsWith('3.0.'), 'OpenSSL on a supported line');
+  assert.ok(atLeast(e.SODIUM_VERSION, '1.0.20'), 'libsodium');
+  assert.ok(atLeast(e.UNBOUND_VERSION, '1.26.3'), 'unbound');
+  assert.ok(atLeast(e.TOR_VERSION, '0.4.9.18'), 'tor');
+});
+
+test('build image pinned by digest, apt from a snapshot, sources checked before use', () => {
+  const e = env();
+  assert.match(e.BUILD_IMAGE, /@sha256:[0-9a-f]{64}$/);
+  assert.match(e.APT_SNAPSHOT, /^\d{8}T\d{6}Z$/);
+  const s = read('linux/build_portable.sh');
+  assert.ok(!/curl[^\n]*http:\/\//.test(s), 'no plain-http downloads');
+  assert.match(s, /sha256sum -c/);
+  assert.match(s, /SOURCE_DATE_EPOCH/);
+  assert.match(s, /file-prefix-map/);
+  assert.ok(!/apt-get install[^]*?lib(ssl|sodium|unbound|zmq3|boost[a-z-]*|expat1|event)-dev/.test(s), 'no system copies of pinned libraries');
+});
+
+test('no build outputs committed', () => {
+  assert.ok(!fs.existsSync(path.join(ROOT, 'engine', 'build-jammy')), 'engine/build-jammy removed');
+  assert.match(read('.gitignore'), /^linux\/work\/$/m);
+});
+
+test('electron-builder at 26.18+ with the tar fix', () => {
+  const p = JSON.parse(read('app/package.json'));
+  assert.ok(atLeast(p.devDependencies['electron-builder'], '26.18.0'));
+  const lock = JSON.parse(read('app/package-lock.json'));
+  const tar = lock.packages['node_modules/tar'];
+  assert.ok(tar && atLeast(tar.version, '8.0.2'), 'tar > 8.0.1');
+});
+
+test('release signing and verification scripts exist and keys folder has no private key', () => {
+  for (const f of ['linux/sign_release.sh', 'linux/verify_release.sh']) assert.ok(fs.statSync(path.join(ROOT, f)).mode & 0o100, f + ' executable');
+  for (const f of fs.readdirSync(path.join(ROOT, 'linux', 'keys'))) {
+    const t = fs.readFileSync(path.join(ROOT, 'linux', 'keys', f), 'utf8');
+    assert.ok(!/PRIVATE KEY/.test(t), f + ' holds a private key');
+  }
+});
