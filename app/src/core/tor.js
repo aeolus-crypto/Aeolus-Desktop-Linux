@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 class Tor {
   constructor({ binary, dataDir, log = () => {}, onChange = () => {} }) {
     this.binary = binary;
-    this.onChange = onChange;     // (status, socksPort) whenever either changes: re-route the page
+    this.onChange = onChange;
     this._last = 'OFF:0';
     this.dataDir = dataDir;
     this.log = log;
@@ -101,7 +101,7 @@ class Tor {
   }
 
   async _tick(portFile) {
-    if (this.socksPort && this.progress >= 100) { clearInterval(this._poll); this._poll = null; return; }
+    if (this.socksPort && this.progress >= 100) { clearInterval(this._poll); this._poll = null; this._changed(); return; }
     if (this._busy) return;
     this._busy = true;
     try {

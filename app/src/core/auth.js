@@ -1,15 +1,6 @@
 'use strict';
-// Native send authorization, the desktop counterpart of iOS NativeAuth / Android PinVerifier.
-// The verifier lives in its own sealed file that the page cannot read or write, so an injected
-// script cannot plant a verifier for a secret it chose.
-//
-//   key      = scrypt(secret + ":" + pepperB64, salt, N=2^17, r=8, p=1, 32 bytes)
-//   token    = AES-256-GCM(key, nonce = 12 zero bytes, "zephyr_pin_verify")   (ciphertext || tag)
-//   verifier = "s1$" + N + "$" + base64(token)
-//
-// Secrets: a PIN of 6+ digits or an alphanumeric passphrase (core/pinrule.js).
-// Failures share one limiter: 5 free tries, then 30 s doubling up to 1 h (kept in the sealed file,
-// so restarting the app does not reset it). A successful authorize allows ONE relay within 180 s.
+// Send authorization. The verifier sits in its own sealed file that the page can't read or write, so an
+// injected script can't plant one for a secret it chose. The limiter is kept there too: restarting doesn't reset it.
 
 const crypto = require('crypto');
 const rule = require('./pinrule');
@@ -70,7 +61,6 @@ class NativeAuth {
 
   get enrolled() { return !!this.s.get('verifier'); }
 
-  /** Checks a secret against the verifier without touching the send limiter (the caller limits). */
   verify(secret) { return rule.valid(String(secret)) && this._check(String(secret)); }
 
   enroll(secret, oldSecret) {
@@ -90,11 +80,15 @@ class NativeAuth {
     }
     const pepper = crypto.randomBytes(32).toString('base64'), salt = crypto.randomBytes(16);
     const tok = NativeAuth.token(secret, pepper, salt, N);
-    this.s.set('pepper', pepper);
-    this.s.set('salt', salt.toString('base64'));
-    this.s.set('verifier', 's1$' + N + '$' + tok.toString('base64'));
-    this._clearFails();
+    this.s.update({ pepper, salt: salt.toString('base64'), verifier: 's1$' + N + '$' + tok.toString('base64'), fails: 0, lock_until: 0 });
     return { ok: true };
+  }
+
+  /** Takes over a secret that has just opened the wallet key, after a PIN change that was cut short. */
+  adopt(secret) {
+    if (!this.enrolled || this.verify(secret)) return;
+    this.s.remove('verifier');
+    this.enroll(secret, secret);
   }
 
   authorize(secret) {

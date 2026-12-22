@@ -1,19 +1,7 @@
 'use strict';
-// The ZephyrWallet plugin for the desktop shell: the same methods, results and "wallet" events as
-// the iOS (ZephyrWalletPlugin.swift) and Android plugins, so index.html and zephyr-native.js run
-// unchanged. Wallet work runs on the aeolus-engine helper; this file holds the rules around it:
-//
-//  - every wallet call is serialized (one queue), stopSyncing is not (it must reach a running sync);
-//  - the wallet lives as keys.bin + cache.bin (encrypted by the core with the vault password); the
-//    vault password is 32 random bytes, stored only WRAPPED with the user's PIN/passphrase
-//    (core/vaultkey.js) inside the sealed 'vault' store, so the keyring alone can't open the spend
-//    key. After the first PIN unlock of an app run it stays in memory (one Buffer) until quit or
-//    wipe, so the open wallet keeps syncing and saving while the app is locked. Before the first PIN
-//    of a run nothing can open the wallet, so background sync starts after that first PIN;
-//  - unlock() has its own native limiter (core/vaultkey.js UnlockGuard) the page can't reset;
-//  - two-step send: prepareTxs builds and signs without broadcasting; relayPrepared needs the
-//    review's token, < 180 s, and a native authorization (core/auth.js) that it uses up;
-//  - every node connection goes through the encrypted gateway (core/gateway.js).
+// The rules around the engine: one queue for wallet calls (stopSyncing skips it to reach a running sync), and
+// sends in two steps, where relayPrepared needs the review's token and a fresh authorization (core/auth.js).
+// After the first PIN the wallet password stays in memory until quit, so sync goes on while locked.
 
 const fs = require('fs');
 const path = require('path');
@@ -32,7 +20,7 @@ const V2 = new Set(['ZPH', 'ZSD', 'ZRS', 'ZYS']);
 const PREPARED_TTL = 180_000;
 
 class WalletPlugin {
-  constructor({ engine, gateway, tor, auth, vault, dataDir, emit, log, onPayment, sealer = null, stores = [], onWipe = null }) {
+  constructor({ engine, gateway, tor, auth, vault, dataDir, emit, log, sealer = null, stores = [], onWipe = null }) {
     this.engine = engine;
     this.gateway = gateway;
     this.tor = tor;
@@ -42,23 +30,23 @@ class WalletPlugin {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     this.emit = emit;
     this.log = log;
-    this.onPayment = onPayment;
     this.q = Promise.resolve();
     this.open = false;
     this.prepared = null;
     this.selfTestPassed = false;
     this.stopRequested = false;
+    this.stops = 0;
+    this.openFailed = false;
     this.wiped = false;
     this.lastProgress = 0;
-    this.ownTx = new Set();
     this.nodeUrl = '';
-    this.sealer = sealer;       // for lock(): drop the master key
-    this.stores = stores;       // for lock(): every SealedStore whose cache to drop
-    this.onWipe = onWipe;       // () => Promise: full wipe (wallet + page secrets), for the 10th wrong PIN
+    this.sealer = sealer;
+    this.stores = stores;
+    this.onWipe = onWipe;
     this.guard = new vaultkey.UnlockGuard(auth.s);
-    this.sessionPw = null;      // Buffer: the unwrapped vault password, from first PIN unlock to quit
-    this._unlocked = false;     // the app is unlocked right now (main-side truth)
-    this.pinThisRun = false;    // the PIN was entered at least once since the app started
+    this.sessionPw = null;
+    this._unlocked = false;
+    this.pinThisRun = false;
 
     engine.on('wallet', (e) => this._event(e));
     engine.on('exit', () => { this.open = false; this.prepared = null; });
@@ -78,11 +66,6 @@ class WalletPlugin {
   get sessionReady() { return this.pinThisRun && !!this.sessionPw; }
   get wrapped() { return !!this.vault.get('wallet_password_wrapped'); }
 
-  /**
-   * The wallet-file password. A wrapped wallet needs a PIN unlock first in this app run.
-   * A v1.0 wallet (plain 'wallet_password') still opens until its first PIN unlock wraps it.
-   * A brand-new wallet gets a fresh password, kept in memory until enrollSendPin() wraps it.
-   */
   _vaultPassword() {
     if (this.sessionPw) return this.sessionPw.toString('utf8');
     if (this.wrapped) throw new Error('Wallet is locked — enter your PIN');
@@ -103,11 +86,24 @@ class WalletPlugin {
     this.pinThisRun = false;
   }
 
-  /** Stores the wallet password wrapped under secret and deletes any plain copy. */
   _wrapWith(secret) {
     if (!this.sessionPw) this._vaultPassword();
-    this.vault.set('wallet_password_wrapped', vaultkey.wrap(secret, this.sessionPw));
-    if (this.vault.has('wallet_password')) this.vault.remove('wallet_password');
+    this.vault.update({ wallet_password_wrapped: vaultkey.wrap(secret, this.sessionPw), wallet_password: undefined, held: undefined });
+  }
+
+  /** Keeps the page's old secrets until enrollSendPin() has moved the wallet key to the new PIN. */
+  holdSecrets(page, pinMode) {
+    if (!this.wrapped || !this._unlocked) throw new Error('Wallet is locked — enter your PIN');
+    const held = { zw_pin_mode: pinMode };
+    for (const k of ['zw_pin_hash', 'zw_enc_mnemonic', 'zw_enc_viewkey']) { const v = page.get(k); if (v !== null) held[k] = v; }
+    this.vault.set('held', held);
+    return { ok: true };
+  }
+
+  /** At start: a PIN change was cut short, so the old PIN counts again. */
+  restoreHeld(page) {
+    const held = this.vault.get('held');
+    if (held) page.update(held);
   }
 
   _wipeFiles() {
@@ -152,7 +148,6 @@ class WalletPlugin {
       this.lastProgress = now;
     }
     if (e.type === 'balancesChanged' && !V2.has(e.a3)) return;
-    if (e.type === 'outputReceived' && e.txid && !this.ownTx.has(e.txid)) this.onPayment(e);
     this.emit(e);
   }
 
@@ -172,26 +167,27 @@ class WalletPlugin {
       let opened = false;
 
       if (this.hasWallet) {
+        const keys = fs.readFileSync(this.keysFile).toString('base64');
+        const cache = fs.readFileSync(this.cacheFile).toString('base64');
         try {
-          await this.engine.call('open_data', {
-            password,
-            keys: fs.readFileSync(this.keysFile).toString('base64'),
-            cache: fs.readFileSync(this.cacheFile).toString('base64'),
-          });
+          await this.engine.call('open_data', { password, keys, cache });
           this.open = true;
           const info = await this.engine.call('info');
           const other = expectAddress && expectAddress !== info.address;
           if (other || (wantSpend && info.viewOnly)) {
             await this.engine.call('close'); this.open = false; this._wipeFiles();
           } else opened = true;
-        } catch (_) {
+          this.openFailed = false;
+        } catch (e) {
           try { await this.engine.call('close'); } catch (__) {}
           this.open = false;
+          // The engine died instead of refusing the files: keep them, and rebuild only if it happens again.
+          if (!e.answered && !this.openFailed) { this.openFailed = true; throw e; }
+          this.openFailed = false;
           this._wipeFiles();
         }
       }
 
-      // 2) cold start from the seed (or view key), scanning from the birthday
       if (!opened) {
         const c = { password, networkType: 0, restoreHeight };
         if (wantSpend) c.mnemonic = mnemonic;
@@ -218,7 +214,9 @@ class WalletPlugin {
   setListener() { return { ok: true }; }
 
   sync() {
+    const stops = this.stops;
     return this._serial(async () => {
+      if (stops !== this.stops) return { ok: true };   // stopped while it was waiting
       this.stopRequested = false;
       try {
         if (!this.open) throw new Error('No wallet');
@@ -229,6 +227,7 @@ class WalletPlugin {
           // the current one and try once more, so the user never has to reconnect by hand.
           if (!/not connected|no connection/i.test(String(e && e.message))) throw e;
           await this._connect(this.nodeUrl || 'https://node.lateo.dev:443');
+          if (this.stopRequested) return { ok: true };
           r = await this.engine.call('sync');
         }
         if (r.fetched > 0) await this._persist();
@@ -244,6 +243,7 @@ class WalletPlugin {
 
   async stopSyncing() {
     this.stopRequested = true;
+    this.stops++;
     try { await this.engine.call('stop_syncing'); } catch (_) {}
     return { ok: true };
   }
@@ -275,11 +275,13 @@ class WalletPlugin {
     if (!pr) throw new Error('The block header has no pricing record');
     const rate = (k) => { if (typeof pr[k] !== 'number') throw new Error('The pricing record has no ' + k); return pr[k] / 1e12; };
     const spot = rate('spot'), stable = rate('stable'), reserve = rate('reserve'), y = rate('yield_price');
-    return { ok: true, ZPH: spot, ZSD: stable * spot, ZRS: reserve * spot, ZYS: y * stable * spot };
+    const opt = (k) => (typeof pr[k] === 'number' && pr[k] > 0 ? pr[k] / 1e12 : 0);
+    const rates = { stable, stableMa: opt('stable_ma'), reserve, reserveMa: opt('reserve_ma'), yield: y };
+    return { ok: true, ZPH: spot, ZSD: stable * spot, ZRS: reserve * spot, ZYS: y * stable * spot, rates };
   }
 
   _query(m) { return this._serial(async () => { if (!this.open) throw new Error('No wallet'); return this.engine.call(m); }); }
-  async getTxHistory() { const r = await this._query('tx_history'); try { process.stdout.write('[engine] history rows ' + ((r && (r.txs || r.transactions || r).length) || 0) + '\n'); } catch (_) {} return r; }
+  getTxHistory() { return this._query('tx_history'); }
   getBalances() { return this._query('balances'); }
   getReserveInfo() { return this._query('reserve_info'); }
 
@@ -288,11 +290,6 @@ class WalletPlugin {
     return r.valid ? { valid: true } : { valid: false, reason: r.reason || 'invalid address' };
   }
 
-  /**
-   * The unlock PIN, checked in the main process. Counted before the check; the 10th miss wipes.
-   * A right PIN opens the wrapped wallet password for this app run. Result: { ok:true } or
-   * { ok:false, reason:'wrong'|'locked'|'wiped', retryMs?, left? }.
-   */
   async unlock({ pin = '' }) {
     const secret = String(pin);
     const l = this.guard.lockedFor();
@@ -304,7 +301,6 @@ class WalletPlugin {
       const pw = vaultkey.unwrap(secret, rec);
       if (pw) { this._setSession(pw); ok = true; }
     } else if (this.auth.enrolled) {
-      // v1.0 wallet: the send-PIN verifier vouches for the secret; wrap the password now.
       ok = this.auth.verify(secret);
       if (ok) this._wrapWith(secret);
     } else {
@@ -313,6 +309,7 @@ class WalletPlugin {
       return { ok: true, unverified: true };
     }
     if (ok) {
+      if (this.vault.get('held')) { this.auth.adopt(secret); this.vault.remove('held'); }
       this.guard.clear();
       this._unlocked = true;
       this.pinThisRun = true;
@@ -326,17 +323,13 @@ class WalletPlugin {
     return r;
   }
 
-  /** Fingerprint unlock: allowed only after the PIN was entered once in this app run. */
   bioUnlock() {
     if (!this.sessionReady) return false;
+    this.guard.clear();   // the page clears its counter on a fingerprint unlock too
     this._unlocked = true;
     return true;
   }
 
-  /**
-   * Locks: no sends, drops every cached secret the main process can re-read from disk.
-   * The open wallet and the session password stay, so syncing (and saving) continues.
-   */
   async lock() {
     this._unlocked = false;
     this.auth.disarm();
@@ -351,7 +344,6 @@ class WalletPlugin {
 
   isUnlocked() { return { unlocked: this._unlocked, sessionReady: this.sessionReady }; }
 
-  // native send authorization (the same secret also wraps the wallet password)
   enrollSendPin({ pin = '', oldPin = '' }) {
     const secret = String(pin), old = String(oldPin);
     // A wrapped wallet is re-wrapped only while unlocked (after unlock() passed its limiter), so
@@ -409,7 +401,6 @@ class WalletPlugin {
         try { await this._connect(nodeUrl); } catch (e) { await this.engine.call('discard_prepared'); throw e; }
       }
       const r = await this.engine.call('relay_prepared');
-      (r.txs || []).forEach((t) => t.hash && this.ownTx.add(t.hash));
       try { await this._persist(); } catch (_) {}
       return r;
     });
@@ -423,19 +414,14 @@ class WalletPlugin {
   async rescanWallet({ height = 0 }) {
     let h = Number(height);
     h = Number.isFinite(h) && h > 0 ? Math.min(Math.floor(h), 1e15) : 0;
-    this.stopRequested = true;
-    try { await this.engine.call('stop_syncing'); } catch (_) {}
+    await this.stopSyncing();
     return this._serial(async () => {
       if (!this.open) throw new Error('No wallet');
       await this._clearPrepared();
       this.auth.disarm();
       this.stopRequested = false;
       try { await this._connect(this.nodeUrl || 'https://node.lateo.dev:443'); } catch (_) {}
-      process.stdout.write('[engine] rescan start at ' + h + '\n'); const t0 = Date.now();
-      let r;
-      try { r = await this.engine.call('rescan', { height: h }); }
-      catch (e) { process.stdout.write('[engine] rescan error: ' + (e && e.message) + '\n'); throw e; }
-      process.stdout.write('[engine] rescan done, height ' + (r && r.height) + ' in ' + Math.round((Date.now() - t0) / 1000) + 's\n');
+      const r = await this.engine.call('rescan', { height: h });
       try { await this._persist(); } catch (_) {}
       r.ok = true;
       return r;
@@ -452,29 +438,31 @@ class WalletPlugin {
   }
 
   async closeWallet() {
-    this.stopRequested = true;
-    try { await this.engine.call('stop_syncing'); } catch (_) {}
+    this.stopSyncing();
     return this._serial(async () => { await this._closeNow(); return { ok: true }; });
   }
 
-  /** Deletes the stored wallet and closes the open one WITHOUT saving it. */
-  async wipe() {
-    this.auth.clear();
-    this.wiped = true;
-    this.stopRequested = true;
-    this._wipeFiles();
-    try { await this.engine.call('stop_syncing'); } catch (_) {}
-    await this._serial(async () => {
+  /** Removes the stored wallet files only; the page rebuilds them from the seed. */
+  async clearCache() {
+    this.stopSyncing();
+    return this._serial(async () => {
       this.prepared = null;
       if (this.open) { try { await this.engine.call('close'); } catch (_) {} this.open = false; }
       this._wipeFiles();
-      this.vault.clear();
-      this._dropSession();
+      return { ok: true };
     });
-    return { ok: true };
   }
 
-  // node HTTP for the UI (through the gateway)
+  // The secrets go at once and only once: a wallet made while the old one still closes keeps its own.
+  async wipe() {
+    this.wiped = true;
+    this.vault.clear();
+    this.auth.clear();
+    this._dropSession();
+    this._wipeFiles();
+    return this.clearCache();
+  }
+
   async httpPost({ url = '', body = '', timeoutMs = 12000 }) {
     const t = Math.max(1000, Math.min(Number(timeoutMs) || 12000, 60000));
     return this.gateway.post(url, String(body), t);
@@ -484,8 +472,7 @@ class WalletPlugin {
   async torStatus() { return { status: this.tor.status, progress: this.tor.progress }; }
 
   async shutdown() {
-    this.stopRequested = true;
-    try { await this.engine.call('stop_syncing'); } catch (_) {}
+    this.stopSyncing();
     await Promise.race([this._serial(() => this._closeNow()), new Promise((r) => setTimeout(r, 4000))]);
     this._dropSession();
   }

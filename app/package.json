@@ -79,6 +79,8 @@
         "libsecret-1-0",
         "libgtk-3-0",
         "libnss3",
+        "libgbm1",
+        "libdrm2",
         "libnotify4",
         "libxss1",
         "libasound2t64 | libasound2"
@@ -90,7 +92,7 @@
       "packageName": "aeolus-wallet"
     },
     "publish": null,
-    "artifactName": "Aeolus-Wallet-v1.0-${arch}.${ext}"
+    "artifactName": "Aeolus-Wallet-v1.0-beta-${arch}.${ext}"
   },
   "overrides": {
     "tar": "8.1.10",

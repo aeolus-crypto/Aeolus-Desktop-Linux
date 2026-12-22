@@ -1,15 +1,6 @@
 'use strict';
-// Who is on the other end of a loopback connection? The gateway's node ports listen on 127.0.0.1
-// with no authentication of their own (the wallet engine's daemon client can't send a token), so
-// on Linux each accepted connection is traced to the process that owns the client socket:
-//
-//   /proc/net/tcp  row whose local = 127.0.0.1:<client port> and remote = 127.0.0.1:<our port>
-//                  -> socket inode
-//   /proc/<pid>/fd/*  -> 'socket:[inode]' must be open in one of the allowed processes
-//                        (the app's main process and the wallet engine).
-//
-// Anything else (another program, a web page in a browser hitting 127.0.0.1, a DNS-rebinding page)
-// is refused before a byte goes to the node. If /proc can't be read the answer is no (fail closed).
+// The gateway's ports have no login of their own, so each connection must come from the app or the engine.
+// Anything else (another program, a web page hitting 127.0.0.1) is refused.
 
 const fs = require('fs');
 

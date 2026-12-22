@@ -1,13 +1,6 @@
 'use strict';
-// Encrypted files for the app's secrets, sealed by the platform (the desktop counterpart of the iOS
-// Keychain items).
-//
-//   master.key   32 random bytes, sealed by the platform (libsecret / KWallet on Linux, DPAPI or
-//                TPM on Windows, Keychain + Secure Enclave on macOS). Never stored in clear.
-//   <name>.bin   "AEO1" | 12-byte nonce | AES-256-GCM(master, JSON) | 16-byte tag,
-//                with the file name as associated data, so files can't be swapped for each other.
-//
-// Files are written atomically (temp + rename) with mode 0600 in a 0700 directory.
+// Files sealed with a random master key that the platform (desktop keyring) keeps encrypted. The file name
+// is authenticated too, so one file can't be swapped for another.
 
 const fs = require('fs');
 const path = require('path');
@@ -17,14 +10,19 @@ const MAGIC = Buffer.from('AEO1');
 
 function writeAtomic(file, data) {
   const tmp = file + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
-  const fd = fs.openSync(tmp, 'w', 0o600);
   try {
-    fs.writeSync(fd, data);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try {
+      fs.writeFileSync(fd, data);   // writeSync can stop short on a full disk without an error
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+    throw e;
   }
-  fs.renameSync(tmp, file);
 }
 
 class Sealer {
@@ -38,7 +36,6 @@ class Sealer {
 
   get keyFile() { return path.join(this.dir, 'master.key'); }
 
-  /** The master key, created (and sealed) on first use. */
   key() {
     if (this._key) return this._key;
     if (fs.existsSync(this.keyFile)) {
@@ -71,13 +68,11 @@ class Sealer {
     return Buffer.concat([d.update(ct), d.final()]);
   }
 
-  /** Drops the in-memory master key (zeroed). The next use unseals it again from the keyring. */
   forgetKey() {
     if (this._key) this._key.fill(0);
     this._key = null;
   }
 
-  /** Wipes the master key: every sealed file becomes unreadable. */
   destroy() {
     if (this._key) this._key.fill(0);
     this._key = null;
@@ -102,24 +97,21 @@ class SealedStore {
     return this._data;
   }
 
-  /** Drops the decrypted copy from memory (on lock). The next read decrypts the file again. */
   forget() { this._data = null; }
 
   get(k) { const v = this._load()[k]; return v === undefined ? null : v; }
   has(k) { return Object.prototype.hasOwnProperty.call(this._load(), k); }
   keys() { return Object.keys(this._load()); }
 
-  set(k, v) {
-    const d = this._load();
-    d[k] = v;
-    this._flush();
-    return true;
-  }
+  set(k, v) { return this.update({ [k]: v }); }
+  remove(k) { return this.update({ [k]: undefined }); }
 
-  remove(k) {
-    const d = this._load();
-    delete d[k];
-    this._flush();
+  /** Sets or removes (undefined) several keys in one write, so a crash never leaves half of them. */
+  update(changes) {
+    const old = this._load();
+    this._data = Object.assign({}, old, changes);
+    for (const k of Object.keys(changes)) if (changes[k] === undefined) delete this._data[k];
+    try { this._flush(); } catch (e) { this._data = old; throw e; }
     return true;
   }
 

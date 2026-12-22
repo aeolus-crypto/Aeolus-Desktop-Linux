@@ -1,9 +1,5 @@
 // Test double for zephyr_ios.h: lets the engine's protocol layer (aeolus_engine_main.cpp) and its
 // process hardening be built and tested without the Zephyr core. Never shipped.
-//
-// It echoes what reached the "core", so tests can check what the boundary let through, and has a few
-// hooks: selftest probes the sandbox; validate_address "CRASH-SEGV"/"CRASH-ABORT"/"CRASH-THROW" crash
-// the keys thread; info reports the last config, password and node the core received.
 #include <csignal>
 #include <cstdlib>
 #include <cstring>

@@ -1,5 +1,4 @@
 'use strict';
-// Electron shell hardening: fuses, debug-switch refusal, sandbox and web-contents guard (no Electron needed).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

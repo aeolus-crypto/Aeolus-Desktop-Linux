@@ -7,6 +7,5 @@ or copied to a shared folder.
 |---|---|
 | `aeolus-release.asc` | GPG public key that signs `SHA256SUMS` (`SHA256SUMS.asc`). Publish it on the website and GitHub too. |
 | `aeolus-release.fpr` | Its 40-hex-digit fingerprint, one line. `verify_release.sh` accepts only this key. |
-| `aeolus-update-signing.pub.pem` | Ed25519 public key for `update.json.sig`. |
 
 Until these are added, `sign_release.sh` refuses to run.

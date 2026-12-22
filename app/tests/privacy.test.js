@@ -1,5 +1,4 @@
 'use strict';
-// Seed and on-screen privacy (hardening/seed-privacy).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -87,7 +86,7 @@ test('main process and page are wired to the privacy helpers', () => {
   assert.match(main, /t\.length > 4096\) return false;/, 'copySensitive caps at 4 KB');
   assert.match(main, /for \(const b of \[clipboard, clipboard\.selection\]\)/, 'clears CLIPBOARD and PRIMARY');
   assert.match(main, /clearSensitiveClipboard\(\);\n/, 'clipboard cleared on quit');
-  assert.match(main, /t = privacy\.isAddress\(t\.trim\(\)\) \? t\.trim\(\) : '';/, 'clipboard watch keeps addresses only (review should-fix 2)');
+  assert.match(main, /t = privacy\.isAddress\(t\.trim\(\)\) \? t\.trim\(\) : '';/, 'clipboard watch keeps addresses only');
   assert.match(main, /async function lockNow\(why\) \{\n  if \(!ctx\) return;\n  clipWatch\(false\); clearSensitiveClipboard\(\);/, 'main-side lock clears the clipboard');
   assert.match(main, /clipWatch\(false\); clearSensitiveClipboard\(\);[^\n]*\n    if \(prefs\(\)\.lockOnHide\)/, 'hide-to-tray clears the clipboard');
   assert.match(main, /const clipCleared = clearSensitiveClipboard\(\);[\s\S]*allSettled\(\[clipCleared,/, 'quit clears the clipboard');

@@ -4,14 +4,13 @@
 #   linux/verify_release.sh <dir-with-downloads> [keys-dir]
 #
 # keys-dir (default linux/keys) holds aeolus-release.asc (GPG public key), aeolus-release.fpr (its
-# fingerprint) and, optionally, aeolus-update-signing.pub.pem. Checks that SHA256SUMS.asc is a good
-# signature by exactly that fingerprint, that every file listed in SHA256SUMS that is present matches,
-# and, if update.json is there, its Ed25519 signature. Exits non-zero on any failure.
+# fingerprint). Checks that SHA256SUMS.asc is a good signature by exactly that fingerprint and that every
+# file listed in SHA256SUMS that is present matches. Exits non-zero on any failure.
 #
 # For users without this repo, the same check by hand:
 #   gpg --import aeolus-release.asc
 #   gpg --verify SHA256SUMS.asc SHA256SUMS      # "Good signature", fingerprint as published
-#   sha256sum -c --ignore-missing SHA256SUMS    # "Aeolus-Desktop-...AppImage: OK"
+#   sha256sum -c --ignore-missing SHA256SUMS    # "Aeolus-Wallet-...AppImage: OK"
 set -euo pipefail
 DIR="${1:?dir}"; KEYS="${2:-$(cd "$(dirname "$0")" && pwd)/keys}"
 KEYS="$(cd "$KEYS" && pwd)"
@@ -34,10 +33,3 @@ while read -r H F; do
   echo "OK: $F"; N=$((N+1))
 done < SHA256SUMS
 [ $N -gt 0 ] || { echo "FAIL: none of the files in SHA256SUMS is here" >&2; exit 1; }
-if [ -f update.json ]; then
-  PUB="$KEYS/aeolus-update-signing.pub.pem"
-  [ -f "$PUB" ] && [ -f update.json.sig ] || { echo "FAIL: update.json without update.json.sig or public key" >&2; exit 1; }
-  openssl pkeyutl -verify -pubin -inkey "$PUB" -rawin -in update.json -sigfile update.json.sig >/dev/null \
-    || { echo "FAIL: update.json signature" >&2; exit 1; }
-  echo "OK: update.json signed by the update key"
-fi

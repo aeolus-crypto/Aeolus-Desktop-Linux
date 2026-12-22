@@ -1,11 +1,4 @@
 'use strict';
-// Aeolus Wallet desktop shell (Electron main process).
-//
-//   renderer (index.html + desktop layer, sandboxed, strict CSP, no Node)
-//      │  window.Capacitor.Plugins.ZephyrWallet / SecureStorage, window.Android   (preload bridge)
-//      ▼  ipc 'zw' / 'ss' / 'shell'
-//   main:  WalletPlugin ── aeolus-engine (helper process, Zephyr core)
-//          Gateway ── TLS / Tor ── nodes            Tor (tor binary)        platform/<os>.js
 
 const fs = require('fs');
 const path = require('path');
@@ -31,6 +24,8 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 // Release builds refuse debugging switches; every renderer sandboxed (shellguard.js).
 const { install: installGuards, pageFile } = require('./shellguard');
 installGuards(app);
+// Chromium would download a spelling dictionary directly, outside Tor.
+app.on('session-created', (s) => { s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); });
 
 // The page is served from app://aeolus/ (a standard, secure origin: crypto.subtle works, no file://).
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false } }]);
@@ -41,15 +36,16 @@ const BIN = app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join
 const ICON = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(ROOT, 'resources', 'icons', 'icon.png');
 
 let win = null;
-let ctx = null;   // { platform, sealer, secure, settings, auth, tor, gateway, engine, wallet, alerts, bg, autoLock }
+let ctx = null;
 let tray = null;
 let quitting = false;
 let pageLocked = true;
-let unlockedOnce = false;  // the PIN was entered at least once in this app run      // the page starts on its lock screen; it reports every change ('lockState')
+let unlockedOnce = false;
 let hideHintShown = false;
+let reloadedAt = 0;
 const logLines = [];
 function log(s) {
-  logLines.push(new Date().toISOString() + ' ' + privacy.redact(s));   // never keep keys, addresses or amounts
+  logLines.push(new Date().toISOString() + ' ' + privacy.redact(s));
   if (logLines.length > 400) logLines.shift();
 }
 
@@ -62,12 +58,11 @@ function setUp() {
   const biometricOn = () => sget('bio_enabled') === true && platform.biometric.available();
   const authStore = new SealedStore(sealer, 'auth');
   const auth = new NativeAuth(authStore, biometricOn);
-  // Tor up/down/new port: re-route the page right away (no window wait, no leak while it starts)
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
   // Default 'off': Tor only runs when the user turns it on in Settings.
   try { if (sget('tor_default_v2') !== true) { settings.set('tor_mode', 'off'); settings.set('tor_default_v2', true); } } catch (_) {}
   const torMode = () => { const m = sget('tor_mode'); return m === 'onion' || m === 'all' ? m : 'off'; };
-  const pins = new SealedStore(sealer, 'pins');   // one instance: the gateway's, and in `stores` (dropped on lock)
+  const pins = new SealedStore(sealer, 'pins');
   const vault = new SealedStore(sealer, 'vault');
   const secure = new SealedStore(sealer, 'web');
   const engine = new Engine(path.join(BIN, process.platform === 'win32' ? 'aeolus-engine.exe' : 'aeolus-engine'), { log });
@@ -80,26 +75,25 @@ function setUp() {
     engine, gateway, tor, auth,
     vault,
     sealer,
-    stores: [settings, authStore, pins, vault, secure],   // caches dropped on lock
+    stores: [settings, authStore, pins, vault, secure],
     onWipe: () => wipeAll(),
     dataDir: platform.paths.data,
     emit: (e) => { if (win && !win.isDestroyed()) win.webContents.send('zw-event', e); },
     log,
-    onPayment: () => {},
   });
+  try { wallet.restoreHeld(secure); } catch (e) { log('restore after a PIN change: ' + e.message); }
   ctx = { sget, platform, sealer, secure, settings, auth, tor, gateway, engine, wallet, torMode };
   if (keyringOk && torMode() === 'all') tor.start();
   platform.biometric.refresh().then(pushBio);
   setUpBackground(sget, sealer, engine, wallet);
 }
 
-// Background sync while locked, payment alerts, auto-lock (main/background.js).
 function setUpBackground(sget, sealer, engine, wallet) {
   const alertStore = new SealedStore(sealer, 'alerts');
-  if (Array.isArray(wallet.stores)) wallet.stores.push(alertStore);   // key-storage: lock() drops its cache
+  if (Array.isArray(wallet.stores)) wallet.stores.push(alertStore);
   const alerts = new PaymentAlerts({
     store: alertStore,
-    secret: () => (Buffer.isBuffer(wallet.sessionPw) ? wallet.sessionPw : null),   // key-storage; else memory only
+    secret: () => (Buffer.isBuffer(wallet.sessionPw) ? wallet.sessionPw : null),
     enabled: () => sget('payment_alerts') !== false,
     userIsLooking: () => !!(win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !isLocked()),
     notify: showPaymentAlert,
@@ -109,7 +103,7 @@ function setUpBackground(sget, sealer, engine, wallet) {
     wallet,
     enabled: () => sget('bg_sync') !== false,
     isLocked,
-    // Only after the first PIN entry of this run (key-storage: wallet.sessionReady; else the page's first unlock).
+    // Only after the first PIN entry of this run.
     sessionReady: () => (typeof wallet.sessionReady === 'boolean' ? wallet.sessionReady : unlockedOnce),
     log,
     onStatus: updateTray,
@@ -119,7 +113,6 @@ function setUpBackground(sget, sealer, engine, wallet) {
   Object.assign(ctx, { alerts, bg, autoLock });
 }
 
-// Locked = the key-storage layer says so (wallet.unlocked) when it has one, else the page's report.
 function isLocked() {
   const w = ctx && ctx.wallet;
   if (w && typeof w.unlocked === 'boolean') return !w.unlocked;
@@ -131,14 +124,13 @@ function prefs() {
   const idle = Number(g('lock_idle_min', 5));
   return {
     runInBackground: g('run_in_bg', true) !== false,
-    lockOnHide: g('lock_on_hide', true) !== false,      // lock when minimized or hidden
+    lockOnHide: g('lock_on_hide', true) !== false,
     lockIdleMin: [0, 1, 2, 5, 10, 15, 30].includes(idle) ? idle : 5,
     bgSync: g('bg_sync', true) !== false,
     paymentAlerts: g('payment_alerts', true) !== false,
   };
 }
 
-/** Locks now: native lock (key-storage layer) first, then the page shows its lock screen. */
 async function lockNow(why) {
   if (!ctx) return;
   clipWatch(false); clearSensitiveClipboard();
@@ -175,7 +167,9 @@ function trayStatus() {
     return (locked ? 'Locked · ' : '') + 'Syncing ' + pct + '%';
   }
   if (locked && !prefs().bgSync) return 'Locked · not syncing';
-  return (locked ? 'Locked · ' : '') + 'Synced' + (s && s.height ? ' · block ' + s.height.toLocaleString('en-US') : '');
+  if (s && s.state === 'error') return (locked ? 'Locked · ' : '') + 'Not connected';
+  if (!s || !s.height) return (locked ? 'Locked · ' : '') + 'Connecting…';
+  return (locked ? 'Locked · ' : '') + 'Synced · block ' + s.height.toLocaleString('en-US');
 }
 
 let trayTimer = null;
@@ -242,6 +236,7 @@ const ZW_METHODS = {
   rescanWallet: (w, a) => ctx.alerts.during(() => w.rescanWallet(a)),
   closeWallet: (w) => w.closeWallet(),
   wipe: (w) => wipeAll(),
+  holdSecrets: async (w, a) => w.holdSecrets(ctx.secure, ['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
   unlock: async (w, a) => {
     const r = await w.unlock(a);
     if (r && r.reason === 'wiped') pushBio();
@@ -252,7 +247,6 @@ const ZW_METHODS = {
   httpPost: (w, a) => w.httpPost(a),
   torStart: (w) => { if (ctx.torMode() === 'off') throw new Error('Tor is off. Turn it on in Settings → Tor.'); return w.torStart(); },
   torStatus: (w) => w.torStatus(),
-  // Desktop: the page syncs while unlocked; while locked the main process keeps syncing (background.js).
   startBackgroundSync: async () => { ctx.settings.set('bg_sync', true); ctx.bg.kick(); updateTray(); return { ok: true }; },
   stopBackgroundSync: async () => { ctx.settings.set('bg_sync', false); ctx.bg.kick(); updateTray(); return { ok: true }; },
   setPaymentAlerts: async (w, a) => { ctx.settings.set('payment_alerts', !!(a && a.enabled !== false)); return { ok: true }; },
@@ -269,7 +263,6 @@ ipcMain.handle('zw', async (e, method, args) => {
   return f(ctx.wallet, args && typeof args === 'object' ? args : {});
 });
 
-// SecureStorage: the page's secrets (encrypted seed, PIN pepper, lockout counters), not localStorage.
 const KEY_RE = /^[A-Za-z0-9_]{1,64}$/;
 ipcMain.handle('ss', async (e, op, key, value) => {
   if (!fromOurPage(e)) throw new Error('denied');
@@ -297,10 +290,12 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
   if (!fromOurPage(e)) throw new Error('denied');
   switch (cmd) {
     case 'setBiometricEnabled': {
-      // Turning it on needs a real finger now, so nobody can enable it at an unlocked, unattended app.
       if (arg) {
         if (!ctx.wallet.unlocked) return bioState();
-        const r = await ctx.platform.biometric.verify('Turn on fingerprint unlock', win.getNativeWindowHandle());
+        win.webContents.send('bio-prompt', { open: true, enable: true });
+        let r;
+        try { r = await ctx.platform.biometric.verify('Turn on fingerprint unlock', win.getNativeWindowHandle()); }
+        finally { win.webContents.send('bio-prompt', { open: false }); }
         ctx.settings.set('bio_enabled', r === 'ok');
       } else ctx.settings.set('bio_enabled', false);
       pushBio();
@@ -314,8 +309,9 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
         return 'pin_required';
       }
       win.webContents.send('bio-prompt', { open: true, send });
-      let r = await ctx.platform.biometric.verify(send ? 'Confirm send' : 'Unlock Aeolus Wallet', win.getNativeWindowHandle());
-      win.webContents.send('bio-prompt', { open: false });
+      let r;
+      try { r = await ctx.platform.biometric.verify(send ? 'Confirm send' : 'Unlock Aeolus Wallet', win.getNativeWindowHandle()); }
+      finally { win.webContents.send('bio-prompt', { open: false }); }
       if (r === 'ok' && send) ctx.auth.armBioGrant();
       if (r === 'ok' && !send && !ctx.wallet.bioUnlock()) r = 'pin_required';
       const reason = r === 'cancelled' ? (send ? 'cancel' : null) : r === 'invalidated' ? 'invalidated' : r === 'pin_required' ? 'pin_required' : null;
@@ -325,14 +321,14 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'cancelBiometric': ctx.platform.biometric.cancel(); return true;
     case 'copySensitive': return copySensitive(arg);
     case 'clipClear': clearSensitiveClipboard(); return true;
-    case 'clearSeedClipboard': {   // after a seed was pasted into Import: don't leave it on the clipboard
+    case 'clearSeedClipboard': {
       await clearClipboardIf(privacy.looksLikeSeed);
       return true;
     }
     case 'clipWatch': clipWatch(!!arg); return true;
     case 'clipCheck': return { swapped: privacy.clipSwapped(clipHist, String(arg || '')) };
     case 'captureCheck': return { apps: captureApps() };
-    case 'clearWalletCache': await wipeAll(); return true;
+    case 'clearWalletCache': await ctx.wallet.clearCache(); return true;
     case 'emailDebugLog': {
       const text = privacy.redact(String(arg || '').slice(-200_000));   // no addresses, txids, amounts or keys in mail
       shell.openExternal('mailto:aeoluswallet@protonmail.com?subject=' + encodeURIComponent('Aeolus Wallet debug log') +
@@ -393,12 +389,10 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
   }
 });
 
-// Sensitive copies (seed, addresses) leave the clipboard after a short time, on lock and on quit.
-// Linux has two buffers: CLIPBOARD (Ctrl+C) and PRIMARY (selection); clear both if they still hold it.
 const sensitiveClips = new Map();
 function copySensitive(arg) {
   const t = String((arg && typeof arg === 'object' ? arg.text : arg) || '');
-  if (!t || t.length > 4096) return false;   // 4 KB cap (electron-shell): seeds and addresses are far smaller
+  if (!t || t.length > 4096) return false;
   const ms = arg && arg.kind === 'seed' ? 30_000 : 60_000;
   clipboard.writeText(t).catch((e) => log('copy failed: ' + e.message));
   clearTimeout(sensitiveClips.get(t));
@@ -439,8 +433,7 @@ function clipWatch(on) {
   clipStop = setTimeout(() => clipWatch(false), 15 * 60_000);
 }
 
-// Linux can't hide a window from screenshots or screen sharing (setContentProtection is a no-op
-// there), so before the seed is shown we at least warn when a recorder or sharing app is running.
+// Linux can't hide a window from screen recording, so warn when a known recorder is running.
 function captureApps() {
   if (process.platform !== 'linux') return [];
   const names = [];
@@ -454,17 +447,16 @@ function captureApps() {
 }
 
 async function wipeAll() {
-  await ctx.wallet.wipe();
-  ctx.alerts.clear();
   ctx.secure.clear();
+  const closed = ctx.wallet.wipe();
+  ctx.alerts.clear();
   ctx.settings.set('bio_enabled', false);
   pushBio();
+  await closed;
   return { ok: true };
 }
 
-// The page's own requests (fiat rates) follow core/netpolicy.js: through Tor whenever Tor is on,
-// never direct in 'all' mode (a dead proxy while Tor starts or after it drops). Called again on
-// every Tor status change, so nothing here waits for Tor.
+// Always follow core/netpolicy.js: in 'all' mode a request must never go out directly, not even while Tor starts.
 let proxyQ = Promise.resolve();
 function applyProxy() {
   proxyQ = proxyQ.then(async () => {
@@ -482,11 +474,12 @@ function createWindow() {
     return file ? net.fetch(file) : new Response('not found', { status: 404 });
   });
   // Camera only (QR scanner); no microphone, no geolocation, no notifications from the page.
+  const clip = (perm, url) => (perm === 'clipboard-sanitized-write' || perm === 'clipboard-read') && /^app:\/\/aeolus(\/|$)/.test(url || '');
   ses.setPermissionRequestHandler((wc, perm, cb, details) => {
-    const ok = perm === 'media' && details && (details.mediaTypes || []).every((t) => t === 'video') && /^app:\/\/aeolus\//.test(details.requestingUrl || '');
+    const ok = clip(perm, details && details.requestingUrl) || perm === 'media' && details && (details.mediaTypes || []).every((t) => t === 'video') && /^app:\/\/aeolus\//.test(details.requestingUrl || '');
     cb(ok);
   });
-  ses.setPermissionCheckHandler((wc, perm, origin) => perm === 'media' && /^app:\/\/aeolus\//.test(origin || ''));
+  ses.setPermissionCheckHandler((wc, perm, origin) => clip(perm, origin) || perm === 'media' && /^app:\/\/aeolus\//.test(origin || ''));
   ses.setDevicePermissionHandler(() => false);
   if (typeof ses.setDisplayMediaRequestHandler === 'function') ses.setDisplayMediaRequestHandler((_req, cb) => cb({}));
   ses.on('will-download', (e, item) => { e.preventDefault(); try { item.cancel(); } catch (_) {} });
@@ -513,7 +506,7 @@ function createWindow() {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      backgroundThrottling: false,   // keep syncing while minimized
+      backgroundThrottling: false,
       devTools: !app.isPackaged,
       webviewTag: false,
       navigateOnDragDrop: false,
@@ -522,18 +515,20 @@ function createWindow() {
       disableDialogs: true,
     },
   });
-  // The page opens no outside links; new windows and popups are refused outright.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('console-message', (e, ...a) => {
-    const msg = String((e && e.message) || a[1] || '');
-    if (/\[(RESCAN|SYNC|NET|NODE)\]|rescan|not connected|daemon/i.test(msg)) process.stdout.write('[page] ' + msg.slice(0, 400) + '\n');
-  });
   win.webContents.on('will-navigate', (e, url) => { if (!/^app:\/\/aeolus\//.test(url)) e.preventDefault(); });
   win.webContents.on('will-frame-navigate', (e) => { if (!/^app:\/\/aeolus\//.test(e.url || '')) e.preventDefault(); });
   win.webContents.on('will-redirect', (e, url) => { if (!/^app:\/\/aeolus\//.test(url)) e.preventDefault(); });
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   if (app.isPackaged) win.webContents.on('devtools-opened', () => win.webContents.closeDevTools());
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('render-process-gone', async (_e, d) => {
+    log('page stopped: ' + d.reason);
+    if (quitting || d.reason === 'clean-exit' || Date.now() - reloadedAt < 10_000) return;
+    reloadedAt = Date.now();
+    await lockNow('page stopped');
+    if (win && !quitting) win.reload();
+  });
   win.webContents.on('before-input-event', (e, input) => {
     if (ctx) ctx.autoLock.activity();
     if (input.type !== 'keyDown') return;
@@ -543,7 +538,6 @@ function createWindow() {
   });
   win.on('enter-full-screen', () => win.webContents.send('win-state', 'full'));
   win.on('leave-full-screen', () => win.webContents.send('win-state', 'normal'));
-  // privacy: cover the wallet when the window loses focus for long or is minimized
   win.on('minimize', () => {
     win.webContents.send('privacy', true);
     if (prefs().lockOnHide) ctx.autoLock.request('minimized');
@@ -563,7 +557,6 @@ function createWindow() {
       n.show();
     }
   });
-  // the seed screens blur their words while another window has focus (screenshot tools, sharing pickers)
   win.on('blur', () => win.webContents.send('win-focus', false));
   win.on('focus', () => win.webContents.send('win-focus', true));
   try { win.setContentProtection(true); } catch (_) {}
@@ -587,7 +580,7 @@ app.whenReady().then(async () => {
 });
 let screenLockWatch = null;
 
-app.on('second-instance', () => { if (ctx) showWindow(); });
+app.on('second-instance', () => { if (win) showWindow(); });
 
 let shuttingDown = false;
 app.on('before-quit', (e) => {

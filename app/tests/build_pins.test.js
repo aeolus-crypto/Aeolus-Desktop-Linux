@@ -19,7 +19,7 @@ const atLeast = (v, min) => { const a = ver(v), b = ver(min); for (let i = 0; i 
 
 test('every dependency is pinned by sha256 to https sources', () => {
   const e = env();
-  for (const n of ['OPENSSL', 'SODIUM', 'EXPAT', 'UNBOUND', 'ZEROMQ', 'BOOST', 'LIBEVENT', 'TOR']) {
+  for (const n of ['OPENSSL', 'SODIUM', 'EXPAT', 'UNBOUND', 'ZEROMQ', 'BOOST', 'LIBEVENT', 'TOR', 'ZLIB']) {
     assert.match(e[n + '_SHA256'] || '', /^[0-9a-f]{64}$/, n + ' sha256');
     assert.ok(e[n + '_FILE'] && e[n + '_VERSION'], n + ' file/version');
     const urls = (e[n + '_URLS'] || '').split(/\s+/).filter(Boolean);

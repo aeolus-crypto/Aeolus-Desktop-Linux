@@ -1,6 +1,4 @@
 'use strict';
-// Key storage and unlock PIN (audit: "Key storage at rest", "PIN, passphrase and lockout",
-// "Memory handling of secrets"). Every test here fails on 42ff619 and passes with the fix.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -47,7 +45,7 @@ function make(dir) {
   const engine = new FakeEngine();
   const w = new WalletPlugin({
     engine, gateway: { localBase: async () => '' }, tor: null, auth: new NativeAuth(authStore, () => false),
-    vault, dataDir: dir, emit: () => {}, log: () => {}, onPayment: () => {}, sealer, stores: [authStore, vault, web],
+    vault, dataDir: dir, emit: () => {}, log: () => {}, sealer, stores: [authStore, vault, web],
   });
   return { w, engine, vault, sealer, web };
 }
@@ -64,12 +62,10 @@ test('keyring alone cannot open the spend wallet: the vault password is only sto
   const dir = tmp();
   const first = await setUpWallet(dir);
   const pw = first.engine.passwords[0];
-  // every file on disk, decrypted with the keyring key, does not contain the password
   const s = make(dir);
   assert.strictEqual(s.vault.get('wallet_password'), null);
   assert.ok(s.vault.get('wallet_password_wrapped'));
   for (const k of s.vault.keys()) assert.ok(!JSON.stringify(s.vault.get(k)).includes(pw), k);
-  // and a fresh run without the PIN can't open it
   await assert.rejects(s.w.openWallet({ config: {} }), /locked/);
   assert.strictEqual(s.engine.passwords.length, 0);
 });
@@ -96,7 +92,6 @@ test('native unlock limiter: counted before the check, locks at 5, wipes on the 
   assert.strictEqual((await s.w.unlock({ pin: PIN })).reason, 'locked', 'even the right PIN waits');
   const s2 = make(dir);
   assert.strictEqual((await s2.w.unlock({ pin: PIN })).reason, 'locked');
-  // jump past the lockouts to the 10th try
   s2.w.guard.s.set('u_fails', 9); s2.w.guard.s.set('u_lock_until', 0);
   assert.strictEqual((await s2.w.unlock({ pin: '000111' })).reason, 'wiped');
   assert.ok(!fs.existsSync(path.join(dir, 'zephyr', 'keys.bin')));
@@ -107,7 +102,7 @@ test('v1.0 wallet migrates: plain password is wrapped on the first PIN unlock', 
   const dir = tmp();
   const v1 = make(dir);
   v1.vault.set('wallet_password', 'v1-password');
-  v1.w.auth.enroll(PIN, '');   // v1.0 enrolled the send PIN on first unlock
+  v1.w.auth.enroll(PIN, '');
   await v1.w.openWallet({ config: { mnemonic: 'seed words' } });
   await v1.w.shutdown();
   const s = make(dir);
@@ -180,7 +175,6 @@ test('enrollSendPin is no PIN oracle: refused on a locked wrapped wallet, never 
   assert.strictEqual(right.reason, 'locked', 'the right old PIN gets the same answer');
   assert.strictEqual(s.w.sessionPw, null);
   await assert.rejects(s.w.openWallet({ config: {} }), /locked/);
-  // after lock (not just a fresh run) it is refused too
   assert.ok((await s.w.unlock({ pin: PIN })).ok);
   await s.w.lock();
   assert.strictEqual(s.w.enrollSendPin({ pin: NEW_PIN, oldPin: PIN }).reason, 'locked');
@@ -208,4 +202,99 @@ test('native enroll refuses a weak new PIN (it would also guard the wallet file)
   assert.strictEqual(a.w.enrollSendPin({ pin: '987654', oldPin: PIN }).reason, 'weak', 'nor on a PIN change');
   const s = make(dir);
   assert.ok((await s.w.unlock({ pin: PIN })).ok);
+});
+
+function busy(engine, method) {
+  const call = engine.call;
+  let release;
+  const held = new Promise((r) => { release = r; });
+  engine.call = async function (m, p) { if (m === method) await held; return call.call(this, m, p); };
+  return release;
+}
+
+test('rebuilding the stored wallet keeps the PIN and the page\'s secrets', async () => {
+  const { w, web } = await setUpWallet(tmp());
+  web.set('zw_enc_mnemonic', 'blob');
+  await w.unlock({ pin: PIN });
+  await w.clearCache();
+  assert.ok(!w.hasWallet && w.wrapped && w.unlocked);
+  assert.strictEqual(web.get('zw_enc_mnemonic'), 'blob');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /case 'clearWalletCache': await ctx\.wallet\.clearCache\(\)/);
+});
+
+test('a wipe that waits for the engine does not touch the wallet made meanwhile', async () => {
+  const { w, engine } = await setUpWallet(tmp());
+  await w.unlock({ pin: PIN });
+  await w.openWallet({ config: { mnemonic: 'seed words' } });
+  const release = busy(engine, 'close');
+  const wiped = w.wipe();
+  assert.ok(!w.wrapped, 'the old key goes at once');
+  assert.ok(w.enrollSendPin({ pin: NEW_PIN }).ok);
+  release();
+  await wiped;
+  assert.ok(w.wrapped && w.unlocked);
+  assert.ok((await w.unlock({ pin: NEW_PIN })).ok);
+});
+
+test('a sync that was still waiting does not start after a stop', async () => {
+  const { w, engine } = await setUpWallet(tmp());
+  await w.unlock({ pin: PIN });
+  await w.openWallet({ config: { mnemonic: 'seed words' } });
+  const release = busy(engine, 'balances');
+  w.getBalances();
+  const s = w.sync();
+  const closed = w.closeWallet();
+  engine.call = ((call) => function (m, p) { assert.notStrictEqual(m, 'sync'); return call.call(this, m, p); })(engine.call);
+  release();
+  assert.deepStrictEqual(await s, { ok: true });
+  await closed;
+});
+
+test('an engine crash while opening keeps the wallet files; a second one rebuilds them', async () => {
+  const { w, engine } = await setUpWallet(tmp());
+  await w.unlock({ pin: PIN });
+  const call = engine.call;
+  engine.call = async function (m, p) { if (m === 'open_data') throw new Error('Wallet engine stopped'); return call.call(this, m, p); };
+  const open = () => w.openWallet({ config: { mnemonic: 'seed words' } });
+  await assert.rejects(open(), /stopped/);
+  assert.ok(w.hasWallet);
+  await open();
+  assert.ok(w.hasWallet);
+});
+
+test('a PIN change cut short goes back to the old PIN everywhere', async () => {
+  const dir = tmp();
+  const { w, web } = await setUpWallet(dir);
+  await w.unlock({ pin: PIN });
+  web.update({ zw_pin_hash: 'old', zw_enc_mnemonic: 'old' });
+  w.holdSecrets(web, 'pin');
+  web.update({ zw_pin_hash: 'new', zw_enc_mnemonic: 'new', zw_pin_mode: 'pin8' });
+  assert.ok(w.auth.enroll(NEW_PIN, PIN).ok);   // killed before the wallet key was wrapped again
+
+  const b = make(dir);
+  b.w.restoreHeld(b.web);
+  assert.deepStrictEqual(['zw_pin_hash', 'zw_enc_mnemonic', 'zw_pin_mode'].map((k) => b.web.get(k)), ['old', 'old', 'pin']);
+  assert.ok((await b.w.unlock({ pin: PIN })).ok);
+  assert.ok(b.w.authorizeSend({ pin: PIN }).ok);
+
+  b.w.holdSecrets(b.web, 'pin');
+  b.web.set('zw_pin_hash', 'new');
+  assert.ok(b.w.enrollSendPin({ pin: NEW_PIN, oldPin: PIN }).ok);
+  const c = make(dir);
+  c.w.restoreHeld(c.web);
+  assert.strictEqual(c.web.get('zw_pin_hash'), 'new', 'a finished change is kept');
+  assert.ok((await c.w.unlock({ pin: NEW_PIN })).ok);
+});
+
+test('a write that fails keeps the old file, the old values and no temporary file', () => {
+  const dir = tmp();
+  const { vault } = make(dir);
+  vault.set('a', 1);
+  const fsync = fs.fsyncSync;
+  fs.fsyncSync = () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  try { assert.throws(() => vault.set('a', 2), /full/); } finally { fs.fsyncSync = fsync; }
+  assert.strictEqual(vault.get('a'), 1);
+  assert.strictEqual(make(dir).vault.get('a'), 1);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'secure')).filter((f) => f.endsWith('.tmp')), []);
 });

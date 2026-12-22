@@ -1,13 +1,3 @@
-// Aeolus desktop layer, loaded after the shared wallet page (index.html → aeolus-app.js).
-// It changes no wallet logic; it adds:
-//   1. the window chrome (title bar, aurora background, privacy cover, fingerprint overlay);
-//   2. the left sidebar after unlock: Wallet · Swap · Blockchain Stats · Settings;
-//   3. the Blockchain Stats page (node get_info, last blocks, reserve);
-//   4. alphanumeric passphrase unlock beside the 6/8-digit PIN (6+ characters, at least one letter);
-//   5. physical keyboard support for every PIN pad;
-//   6. a Desktop Security card in Settings (Tor routing, node encryption, keyring);
-//   7. background sync and auto-lock: reports lock state to the main process (which keeps syncing
-//      while locked), locks when the main process asks (idle, minimize, tray, screen lock, suspend).
 (function () {
   'use strict';
   var D = window.AeolusDesktop || {};
@@ -56,7 +46,7 @@
     $('dsk-bio-c').addEventListener('click', function () { D.cancelBiometric && D.cancelBiometric(); bio.classList.remove('on'); });
     D.on && D.on('bio-prompt', function (s) {
       bio.classList.toggle('on', !!(s && s.open));
-      if (s && s.open) $('dsk-bio-t').textContent = s.send ? 'Touch the reader to confirm' : 'Touch the reader to unlock';
+      if (s && s.open) $('dsk-bio-t').textContent = s.enable ? 'Touch the reader to turn on fingerprint' : s.send ? 'Touch the reader to confirm' : 'Touch the reader to unlock';
     });
   }
 
@@ -81,6 +71,7 @@
     s.querySelectorAll('.it').forEach(function (b) {
       b.addEventListener('click', function () {
         var t = TABS.filter(function (x) { return x.id === b.getAttribute('data-tab'); })[0];
+        document.querySelectorAll('.so.open').forEach(function (x) { closeSheet(x.id); });
         try { t.go(); } catch (e) { console.warn(e); }
       });
     });
@@ -93,13 +84,15 @@
     return '';
   }
 
+  var _lastPage = null;
   function syncChrome() {
-    var p = visiblePage();
+    var p = visiblePage(), moved = p !== _lastPage;
+    _lastPage = p;
     var tab = APP_PAGES[p];
     var unlocked = !!tab && !(typeof _locked !== 'undefined' && _locked);
     document.body.classList.toggle('dsk-nav', unlocked);
     document.querySelectorAll('#dsk-side .it').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === tab); });
-    passUi();
+    passUi(moved);
     reportLock();
   }
 
@@ -158,9 +151,7 @@
       };
       window.setSyncBlocks._dsk = true;
     }
-    // Phone-only tips don't apply on desktop.
     try { var oT = window.toast; if (oT) window.toast = function (m) { if (/press and hold/i.test(String(m))) return; return oT.apply(this, arguments); }; } catch (e) {}
-    // Keep the node link and sync going without visiting the Network tab.
     setInterval(function () {
       if (!document.body.classList.contains('dsk-nav')) return;
       var fresh = window._dskChainAt && Date.now() - window._dskChainAt < 45000;
@@ -346,19 +337,24 @@
     }
   }
 
-  // The page's PIN flows feed digits one by one and act when the buffer reaches _pinLen().
-  // In passphrase mode we make that length the length of what was typed, then feed it the same
-  // way, so every flow (setup, lock screen, seed reveal, change, send) runs unchanged.
+  // The page acts when the buffer reaches _pinLen(), so a passphrase sets that length and is fed in the same way.
   var PASS = 'pass', passLen = 0;
   function passValid(v) { return typeof v === 'string' && v.length >= 6 && v.length <= 128 && /[A-Za-z\u00C0-\uFFFF]/.test(v) && !/[\u0000-\u001F\u007F]/.test(v); }
   function passWeak(v) {
     if (!passValid(v)) return true;
     var l = v.toLowerCase();
     if (/^(.{1,3})\1+$/.test(l)) return true;
-    return /^(password|qwerty|qwertz|azerty|letmein|aeolus|zephyr|abcdef|abc123)/.test(l) && l.length < 10;
+    return ['password', 'passwort', 'qwerty', 'qwertz', 'azerty', 'letmein', 'aeolus', 'zephyr', 'abcdef', 'abc123'].some(function (w) { return l.indexOf(w) === 0 && l.length < w.length + 3; });
   }
   function patchPinFlows() {
     var o = { pinMode: _pinMode, modeLen: _modeLen, weak: isWeakPin, setSetup: setSetupMode, cpMode: cpMode, finish: finishPinSetup, cpApply: cpApply, cpOpen: cpOpen };
+    var st = setText;
+    setText = function (id, v) {
+      var pass = /^(pintitle|pinsub)$/.test(id) ? _setupMode === PASS
+        : id === 'chg-label' ? (_cpPhase === 0 ? _pinMode() : _cpNewMode) === PASS
+        : /^(pinlabel|seed-pin-label)$/.test(id) && _pinMode() === PASS;
+      return st(id, pass ? String(v).replace(/^PIN/, 'Passphrase').replace(/PIN/g, id === 'pintitle' ? 'Passphrase' : 'passphrase') : v);
+    };
     _pinMode = function () { return localStorage.getItem('zw_pin_mode') === PASS ? PASS : o.pinMode(); };
     _pinLen = function () { var m = _pinMode(); return m === PASS ? passLen : (m === 'pin8' ? 8 : 6); };
     _modeLen = function (m) { return m === PASS ? passLen : o.modeLen(m); };
@@ -389,7 +385,7 @@
     };
     cpOpen = function () {
       o.cpOpen();
-      if (_pinMode() === PASS) { _cpNewMode = PASS; setText('chg-label', 'Enter your current passphrase'); }
+      if (_pinMode() === PASS) _cpNewMode = PASS;
       passUi(true);
     };
     cpApply = async function (oldPin, newPin) {
@@ -400,8 +396,15 @@
         try { cpUpdSub(); } catch (e) {}
       }
     };
+    var bioShow = _scBioShow;
+    _scBioShow = function () {
+      // Enter after the PIN must not press the Send button again.
+      if (document.activeElement) document.activeElement.blur();
+      passUi(true);
+      return bioShow.apply(this, arguments);
+    };
     var cpSub = cpUpdSub;
-    cpUpdSub = function () { if (_pinMode() === PASS) { var e = $('cp-sub'); if (e) e.textContent = 'Passphrase \u00b7 tap to change'; } else cpSub(); };
+    cpUpdSub = function () { if (_pinMode() === PASS) { var e = $('cp-sub'); if (e) e.textContent = 'Passphrase \u00b7 click to change'; } else cpSub(); };
 
     var alt = function (rowId, toPass, toPin) {
       var r = $(rowId); if (!r || $(rowId + '-alt')) return;
@@ -428,7 +431,6 @@
     }
   }
 
-  // keypad id -> { dots, key function, context: is passphrase active here? }
   var PADS = [
     { pad: 'sp-keypad', dots: 'spindots', key: function (c) { sp(c); }, on: function () { return _setupMode === PASS; }, reset: function () { spBuf = ''; } },
     { pad: 'pin-keypad', dots: 'pindots', key: function (c) { pp(c); }, on: function () { return _pinMode() === PASS; }, reset: function () { pinBuf = ''; } },
@@ -543,13 +545,12 @@
     var p = i.prefs; if (!p) return;
     var cur = { run_in_bg: p.runInBackground ? '1' : '0', lock_on_hide: p.lockOnHide ? '1' : '0', lock_idle_min: String(p.lockIdleMin) };
     document.querySelectorAll('.seg button[data-p]').forEach(function (b) { b.classList.toggle('on', cur[b.getAttribute('data-p')] === b.getAttribute('data-v')); });
-    // The main process owns "sync while locked" and "payment alerts"; keep the page's switches in step.
     try {
       if (typeof _bgSyncEnabled !== 'undefined' && _bgSyncEnabled !== !!p.bgSync) {
         _bgSyncEnabled = !!p.bgSync; localStorage.setItem('zw_bg_sync2', p.bgSync ? '1' : '0');
-        if (_bgSyncEnabled) bgHistoryFromWallet();
         updateBgSyncUI();
       }
+      if (typeof _bgSyncEnabled !== 'undefined' && _bgSyncEnabled) bgHistoryFromWallet();   // no-op when already on; also after Delete Wallet
       if (typeof _payAlertsOn !== 'undefined' && _payAlertsOn !== !!p.paymentAlerts) {
         _payAlertsOn = !!p.paymentAlerts; localStorage.setItem('zw_pay_alerts', p.paymentAlerts ? '1' : '0'); updateBgSyncUI();
       }
@@ -557,8 +558,7 @@
     var st = i.bgStatus || {};
     set('dsk-bg-st', st.state === 'syncing' ? 'Syncing in the background\u2026' : 'Stops syncing and payment alerts until you open it again.');
   }
-  // Payments found while locked must get their history row: use History from Wallet Records (as the
-  // Android toggle does when Background Sync is turned on).
+  // Payments found while locked get their row only when history comes from the wallet's records.
   function bgHistoryFromWallet() {
     try {
       if (typeof _histFromWallet !== 'function' || _histFromWallet()) return;
@@ -580,7 +580,7 @@
     D.lockState(l).catch(function () { _lastLockReport = null; });
   }
   function lockWiring() {
-    D.on && D.on('lock-now', function () { try { if (!pageLocked()) lockWallet(); } catch (e) {} reportLock(); });
+    D.on && D.on('lock-now', function () { window._lockSeq = (window._lockSeq | 0) + 1; try { if (!pageLocked()) lockWallet(); } catch (e) {} reportLock(); });
     // Mouse use counts as activity for the idle auto-lock (the main process sees the keyboard itself).
     ['mousedown', 'mousemove', 'wheel', 'touchstart'].forEach(function (ev) {
       document.addEventListener(ev, function () {
@@ -589,7 +589,6 @@
         _lastActivity = n; D.activity().catch(function () {});
       }, { passive: true, capture: true });
     });
-    // Desktop wording for the shared Background Sync / Payment Alerts rows.
     if (typeof updateBgSyncUI === 'function') {
       var orig = updateBgSyncUI;
       updateBgSyncUI = function () {
@@ -602,8 +601,7 @@
     setInterval(reportLock, 2000);
     reportLock();
   }
-  // A node with a self-signed certificate presented a key the app doesn't know (or a changed one).
-  // Nothing is trusted until the user compares the fingerprint with the node operator's and approves.
+  // Nothing is trusted here until the user compares the fingerprint and approves.
   var _seenKeys = {};
   async function nodeKeys() {
     var box = $('dsk-nodekeys');
@@ -659,10 +657,10 @@
       if (!st) { var hr = $('dsk-s-h'); if (hr && hr.parentNode) { st = el('div', { class: 'r', id: 'dsk-s-strow' }, '<span>Status</span><span class="v" id="dsk-s-st">—</span>'); hr.parentNode.parentNode.appendChild(st); st = $('dsk-s-st'); } }
       if (st) {
         var live = window._dskChainAt && Date.now() - window._dskChainAt < 60000;
-        var cls = dot ? dot.className : '', sy = /nsync/.test(cls), er = !live && (/nerr|noff/.test(cls) || /not connected|offline|error/i.test(txt));
-        if (live && !/nok/.test(cls)) sy = /\d{1,3}\s*%/.test(txt);
+        var cls = dot ? dot.className : '', sy = /nsync/.test(cls), er = /nerr|noff/.test(cls) || (!live && /not connected|offline|error/i.test(txt));
+        if (live && !/nok|nerr|noff/.test(cls)) sy = !!window._dskSyncing;
         var pc = (txt.match(/(\d{1,3})\s*%/) || [])[1];
-        st.textContent = er ? 'Not connected' : sy ? ('Syncing' + (pc ? ' ' + pc + '%' : '…')) : 'Connected · synced';
+        st.textContent = er ? (live ? 'Sync error' : 'Not connected') : sy ? ('Syncing' + (pc ? ' ' + pc + '%' : '…')) : 'Connected · synced';
         st.className = 'v ' + (er ? 'bad' : sy ? 'warn' : 'good');
         var sd = $('dsk-s-dot'); if (sd) { sd.classList.remove('good', 'warn', 'bad'); sd.classList.add(er ? 'bad' : sy ? 'warn' : 'good'); }
       }
@@ -713,8 +711,6 @@
     try { if (bioAvailable() && !bioEnabled()) $('dsk-bio-offer').classList.add('on'); } catch (e) {}
   }
 
-
-  // New wallet: seed phrase screen in the "Minimal" desktop style (no boxes, no scrolling).
   function seedPage() {
     var pg = $('page-create'); if (!pg) return;
     var copy = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
@@ -750,8 +746,7 @@
     fp: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 11c0 3.5-1 6.5-3 9"/><path d="M8.5 5.5A7 7 0 0 1 19 11c0 2-.2 4-.8 5.8"/><path d="M5 9a7 7 0 0 1 1.3-2.5"/><path d="M5 13c0 1.6-.3 3-1 4.4"/><path d="M15 12c0 3-.6 5.6-1.8 7.8"/><path d="M9 12a3 3 0 0 1 6 0"/></svg>'
   };
 
-  // Buttons this file writes at run time can't use inline onclick under the strict CSP.
-  // They carry data-act="fn()" or data-act="fn('arg')" instead, for these functions only.
+  // The strict CSP blocks inline onclick, so these buttons carry data-act, limited to the functions below.
   var ACTS = { goCreate: 1, goPage: 1, copySeed: 1, goSetupPin: 1 };
   document.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest && ev.target.closest('[data-act]');
@@ -780,6 +775,12 @@
     var bar = box.firstElementChild; if (bar) bar.style.display = 'none';
     var head = el('div', { class: 'm-pinhead' }, minTop('New wallet', 'Step 2 of 2', "goPage('page-create')"));
     pg.insertBefore(head, box);
+    var go = goSetupPin;
+    goSetupPin = function () {
+      var imp = visiblePage() === 'page-import-seed';
+      head.innerHTML = minTop(imp ? 'Import wallet' : 'New wallet', 'Step 2 of 2', "goPage('" + (imp ? 'page-import-seed' : 'page-create') + "')");
+      return go.apply(this, arguments);
+    };
     var t = $('pintitle'); if (t) t.classList.add('m-h');
     var hint = el('div', { class: 'm-typehint' }, 'Type it on your keyboard.');
     var dots = $('spindots'); if (dots) dots.parentNode.insertBefore(hint, dots.nextSibling);
@@ -826,9 +827,10 @@
       x.addEventListener('input', function () {
         var parts = x.value.trim().split(/\s+/).filter(Boolean);
         if (parts.length > 1 || / $/.test(x.value)) {
-          for (var k = 0; k < parts.length && i + k < 25; k++) ins[i + k].value = parts[k];
+          var at = parts.length >= 25 ? 0 : i;   // a whole phrase always starts at box 1
+          for (var k = 0; k < parts.length && at + k < 25; k++) ins[at + k].value = parts[k];
           if (parts.length <= 1) x.value = parts[0] || '';
-          var nx = ins[Math.min(24, i + Math.max(1, parts.length))]; if (nx) nx.focus();
+          var nx = ins[Math.min(24, at + Math.max(1, parts.length))]; if (nx) nx.focus();
         }
         sync();
       });
@@ -842,7 +844,7 @@
       var foot = el('div', { class: 'ds-foot m-impfoot' });
       var paste = el('button', { class: 'ds-link', type: 'button' }, IC.copy + 'Paste phrase');
       paste.addEventListener('click', async function () {
-        try { var t = await navigator.clipboard.readText(); var p = t.trim().split(/\s+/); ins.forEach(function (x, k) { x.value = p[k] || ''; }); sync(); } catch (e) { toast('Paste into the first box with Ctrl+V'); }
+        try { var t = await navigator.clipboard.readText(); var p = t.trim().split(/\s+/); ins.forEach(function (x, k) { x.value = p[k] || ''; }); sync(); } catch (e) { ins[0].focus(); toast('Press Ctrl+V to paste your phrase', 4000); }
       });
       var clear = el('button', { class: 'ds-link', type: 'button' }, 'Clear');
       clear.addEventListener('click', function () { ins.forEach(function (x) { x.value = ''; }); sync(); ins[0].focus(); });
@@ -860,6 +862,8 @@
   function minSidebar() {
     var s = document.querySelector('#dsk-side .brand .s'); if (s) s.textContent = VER;
     var lk = $('dsk-lock'); if (lk) lk.lastChild.textContent = 'Lock';
+    var stat = document.querySelector('#dsk-side .stat');
+    if (stat) { stat.title = 'Reconnect and sync'; stat.style.cursor = 'pointer'; stat.addEventListener('click', function () { refreshSync('button'); }); }
   }
   function minHome() {
     var hd = document.querySelector('#home-assets .home-h'); if (hd) hd.style.display = 'none';
@@ -980,6 +984,7 @@
       var s = $('mc-rrs'); s.className = 'rrt-s ' + cls;
       s.lastChild.textContent = rr < 4 ? 'ZSD minting paused · ZRS minting encouraged' : rr <= 8 ? 'Normal · all conversions open' : 'Strong · ZRS minting paused';
       if (!st.zsd && rr >= 4) s.lastChild.textContent = 'ZSD minting paused (moving average below 400%)';
+      if (!st.zrs && rr < 8) s.lastChild.textContent = 'ZRS minting paused (moving average above 800%)';
       var pr = ri.pr || {};
       var spot = a12(pr.spot), spotMa = a12(pr.moving_average);
       setH('mc-res', fmtA(a12(ri.zeph_reserve), 2) + ' <em>ZPH</em>');
@@ -1005,11 +1010,11 @@
       if (err) { err.textContent = 'Could not reach the node: ' + (e && e.message || e); err.style.display = 'block'; }
       var d = $('mc-dot'); if (d) d.className = 'bad';
       set('mc-live', 'Offline');
+      var cl = document.querySelector('#mc-chart .m-cload'); if (cl) cl.textContent = 'Price history unavailable';
     } finally { _chainBusy = false; }
   }
   var _tip = 0;
-  // Price history from the oracle price stored in each block header. 1D reads every 12th block of
-  // the last 720; 1M and 1Y read 48 evenly spaced single blocks. Results are cached for 10 minutes.
+  // The oracle price is in each block header; sample blocks instead of reading all of them.
   async function drawHistory(force) {
     if (!_tip) return;
     if (_histBusy) { _histAgain = true; return; }
@@ -1017,12 +1022,13 @@
     if (c && !force && Date.now() - c.t < 600000) return paint(c.pts);
     if (c && force && Date.now() - c.t < 600000) return paint(c.pts);
     _histBusy = true;
+    var rg = _range;
     try {
-      var span = { '1d': 720, '1m': 21600, '1y': 262800 }[_range];
+      var span = { '1d': 720, '1m': 21600, '1y': 262800 }[rg];
       var hs = [];
       for (var i = 47; i >= 0; i--) hs.push(Math.max(1, _tip - Math.round(span * i / 47)));
       var pts = [];
-      if (_range === '1d') {
+      if (rg === '1d') {
         var r = await rpc('get_block_headers_range', { start_height: hs[0], end_height: _tip });
         (r.headers || []).forEach(function (h, k) { if (k % 12 === 0 && h.pricing_record) pts.push({ v: a12(h.pricing_record.spot), t: h.timestamp }); });
       } else {
@@ -1033,9 +1039,8 @@
           pts = pts.concat(part);
         }
       }
-      var rg = _range;
       pts = pts.filter(function (p) { return p && p.v > 0; });
-      _hist[rg] = { t: Date.now(), pts: pts };
+      if (pts.length >= 2) _hist[rg] = { t: Date.now(), pts: pts };
       if (rg === _range) paint(pts);
     } catch (e) {
       var ch = $('mc-chart'); if (ch) ch.innerHTML = '<div class="m-cload">Price history unavailable from this node</div>';

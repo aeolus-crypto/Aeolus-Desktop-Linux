@@ -1,16 +1,6 @@
 'use strict';
-// Client for the aeolus-engine helper process (engine/aeolus_engine_main.cpp): JSON lines over its
-// stdin/stdout. Emits 'wallet' events; if the helper dies, pending calls fail and 'exit' fires
-// (the wallet plugin then reopens from disk on the next call).
-//
-// Boundary rules on this side (the engine checks every request again):
-//  - only known methods, with a plain-object params argument, and a request line under MAX_REQUEST;
-//  - a reply line over MAX_REPLY, or one that isn't a JSON object, means a broken engine: it is killed,
-//    every pending call fails at once and the next call starts a fresh one, so nothing waits forever;
-//  - a reply must carry ok true with an object result, or ok false with a message; events must be
-//    one of the four wallet event types;
-//  - calls on the engine's keys thread (no wallet state) time out; wallet calls don't, because a
-//    sync legitimately runs for a long time and later calls queue behind it.
+// Client for the engine process: JSON lines over stdin and stdout. A broken reply kills the engine, so no call
+// waits forever. Wallet calls have no timeout because a sync can run for hours.
 
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
@@ -50,11 +40,17 @@ class Engine extends EventEmitter {
   start() {
     if (this._ready) return this._ready;
     this._ready = new Promise((resolve, reject) => {
-      const p = spawn(this.binary, [], {
+      let p;
+      const failed = (e) => {
+        this.proc = null;
+        this._ready = null;
+        reject(new Error('Wallet engine failed to start: ' + e.message));
+      };
+      try { p = spawn(this.binary, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { PATH: process.env.PATH || '', HOME: process.env.HOME || '', LANG: 'C.UTF-8' },
         windowsHide: true,
-      });
+      }); } catch (e) { setImmediate(failed, e); return; }
       this.proc = p;
       let started = false;
       let broken = null;
@@ -89,7 +85,7 @@ class Engine extends EventEmitter {
         if (!w) return;
         this._settle(m.id);
         if (m.ok === true && isPlainObject(m.r)) w.resolve(m.r);
-        else if (m.ok === false) w.reject(new Error(typeof m.e === 'string' && m.e ? m.e.slice(0, 500) : 'engine error'));
+        else if (m.ok === false) w.reject(Object.assign(new Error(typeof m.e === 'string' && m.e ? m.e.slice(0, 500) : 'engine error'), { answered: true }));
         else w.reject(new Error('Wallet engine sent a malformed reply'));
       };
       // Line splitter with a size cap (readline has none), so an endless line can't grow memory forever.
@@ -111,9 +107,9 @@ class Engine extends EventEmitter {
         if (buf.length > this.maxReply) { buf = ''; kill('reply too large'); }
       });
       let errTail = '';
-      p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); });   // loader errors, crash notes
+      p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); });
       p.stdin.on('error', (e) => { this.log('engine stdin: ' + e.code); });
-      p.on('error', (e) => { if (!started) reject(new Error('Wallet engine failed to start: ' + e.message)); });
+      p.on('error', (e) => { if (!started && this.proc === p) failed(e); });
       p.on('exit', (code, sig) => {
         const crashed = sig !== null || (code !== null && code >= 128);
         this.log('engine exited ' + (code !== null ? code : sig) + (crashed ? ' (crashed)' : '') +
@@ -171,7 +167,6 @@ class Engine extends EventEmitter {
     const p = this.proc;
     if (!p) return;
     try { p.stdin.end(); } catch (_) {}
-    // It closes its wallet and exits at end of input; if it doesn't, don't leave it running.
     this._stopTimer = setTimeout(() => { try { p.kill('SIGKILL'); } catch (_) {} }, this.stopGraceMs);
     if (this._stopTimer.unref) this._stopTimer.unref();
   }

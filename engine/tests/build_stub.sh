@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Builds aeolus-engine-stub: the real protocol layer and sandbox (aeolus_engine_main.cpp,
-# engine_sandbox.cpp) linked against a test double of the Zephyr core (tests/zios_stub.cpp), with the
-# same hardening flags as the release engine. Needs only a C++17 compiler and rapidjson's headers.
+# Builds the real protocol layer and sandbox against a stand-in for the Zephyr core (zios_stub.cpp).
 # Usage: engine/tests/build_stub.sh [out-dir]    (RAPIDJSON_INCLUDE=/path/to/rapidjson/include)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

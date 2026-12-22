@@ -11,7 +11,8 @@ const ID = 'aeolus-wallet';
 const NAME = 'Aeolus Wallet';
 const COMMENT = 'Non-custodial solution';
 
-function esc(s) { return String(s).replace(/(["\\`$ ])/g, '\\$1'); }
+// Exec= values are unescaped twice: once as a string, once as a quoted argument. A literal % is doubled.
+function quoteExec(s) { return '"' + s.replace(/(["\\`$])/g, '\\$1').replace(/\\/g, '\\\\').replace(/%/g, '%%') + '"'; }
 
 function install(iconSrc) {
   try {
@@ -40,7 +41,7 @@ function install(iconSrc) {
     if (other) return;
     const entry = [
       '[Desktop Entry]', 'Type=Application', 'Name=' + NAME, 'Comment=' + COMMENT,
-      'Exec=' + esc(appimage) + ' %U', 'Icon=' + icon, 'Terminal=false',
+      'Exec=' + quoteExec(appimage) + ' %U', 'Icon=' + icon, 'Terminal=false',
       'Categories=Finance;', 'StartupWMClass=Aeolus Wallet', '',
     ].join('\n');
     const p = path.join(appsDir, ID + '.desktop');

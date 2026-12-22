@@ -1,5 +1,4 @@
 'use strict';
-// Fuzz findings 4 and 6: a node that stalls, trickles or floods must not hang or bloat the engine link.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -100,4 +99,12 @@ test('gateway.post gives up on a dripping node at its deadline', async () => {
   await assert.rejects(g.post('https://node.lateo.dev:443/json_rpc', {}, 1000), /timeout/);
   assert.ok(Date.now() - t0 < 2500);
   g.reset(); node.close();
+});
+
+test('two calls at once share one local port, so reset() closes it', async () => {
+  const { Gateway } = require('../src/core/gateway');
+  const g = new Gateway({ tor: {}, pins: { get: () => null }, getTorMode: () => 'off' });
+  const [a, b] = await Promise.all([g.localBase('https://node.lateo.dev:443'), g.localBase('https://node.lateo.dev:443')]);
+  assert.strictEqual(a, b);
+  g.reset();
 });

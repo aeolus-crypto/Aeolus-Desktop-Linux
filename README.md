@@ -14,18 +14,20 @@ allowlist with TLS, and optional Tor.
 
 ## Build
 
-Release build (needs Docker and git), from a clean checkout:
+Release build, from a clean checkout. It needs internet access, git, curl, python3, Node.js 22.12 or newer
+with npm, and Docker that your user can run (`sudo usermod -aG docker $USER`, then sign in again):
 
 ```sh
 linux/build_release.sh      # engine + tor in Docker, then tests, then app/dist/*.AppImage and *.deb
 ```
 
-Development build on Ubuntu 24.04 / Debian 13:
+Development build on Ubuntu 24.04 / Debian 13. Install Node.js 22.12 or newer from nodejs.org first; Ubuntu's
+own package is too old:
 
 ```sh
 sudo apt install build-essential cmake pkg-config git libboost-all-dev libssl-dev libsodium-dev \
   libunbound-dev libzmq3-dev libexpat1-dev libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
-  ccache tor patchelf python3 nodejs npm
+  ccache tor patchelf python3
 (cd zephyr-engine && ZIOS_BACKPORTS=1 scripts/setup_tree.sh && scripts/build_zephyr_desktop.sh)
 engine/build.sh
 cd app && npm ci && scripts/bundle_bin.sh

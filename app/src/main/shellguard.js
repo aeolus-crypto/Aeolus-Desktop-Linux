@@ -1,13 +1,6 @@
 'use strict';
-// Electron shell guards that don't belong to any one window (audit §6 and §8).
-//
-//  - Release builds refuse debugging switches. The Electron fuses (package.json build.electronFuses)
-//    already turn off --inspect, NODE_OPTIONS and ELECTRON_RUN_AS_NODE; Chromium's remote debugging
-//    (the DevTools protocol on a port or pipe) has no fuse and would let any local program drive the
-//    unlocked page and its bridge.
-//  - Every renderer is sandboxed, whatever a window asks for.
-//  - Any web contents other than the wallet window (there should be none) gets no popups, no
-//    webviews and no navigation off app://aeolus/.
+// The Electron fuses turn off --inspect, NODE_OPTIONS and ELECTRON_RUN_AS_NODE, but remote debugging has no
+// fuse and would let any local program drive the unlocked page, so release builds refuse those switches.
 
 const path = require('path');
 const { pathToFileURL } = require('url');

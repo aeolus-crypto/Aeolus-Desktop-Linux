@@ -1,6 +1,6 @@
 'use strict';
 // Release signing (linux/sign_release.sh, linux/verify_release.sh) with throwaway keys: a signed release
-// verifies with only the public keys, and any tampered file, checksum list, manifest or foreign key fails.
+// verifies with only the public keys, and any tampered file, checksum list or foreign key fails.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -10,7 +10,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const LINUX = path.join(__dirname, '..', '..', 'linux');
 const has = (c) => spawnSync('sh', ['-c', 'command -v ' + c]).status === 0;
-const skip = !(has('gpg') && has('openssl')) && 'needs gpg and openssl';
+const skip = !has('gpg') && 'needs gpg';
 
 function setup() {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'aeolus-sign-'));
@@ -25,39 +25,33 @@ function setup() {
   const keys = path.join(t, 'keys'); fs.mkdirSync(keys);
   fs.writeFileSync(path.join(keys, 'aeolus-release.asc'), execFileSync('gpg', ['--batch', '--armor', '--export', fpr], { env }));
   fs.writeFileSync(path.join(keys, 'aeolus-release.fpr'), fpr + '\n');
-  const upd = path.join(t, 'update.pem');
-  execFileSync('openssl', ['genpkey', '-algorithm', 'ed25519', '-out', upd]);
-  execFileSync('openssl', ['pkey', '-in', upd, '-pubout', '-out', path.join(keys, 'aeolus-update-signing.pub.pem')]);
   const dist = path.join(t, 'dist'); fs.mkdirSync(dist);
   fs.writeFileSync(path.join(dist, 'Aeolus-Desktop-v1.0.1-x86_64.AppImage'), 'appimage bytes');
   fs.writeFileSync(path.join(dist, 'aeolus-wallet_1.0.1_amd64.deb'), 'deb bytes');
-  return { t, env, fpr, keys, upd, dist, newKey };
+  return { t, env, fpr, keys, dist, newKey };
 }
 const sign = (s, extraEnv = {}) => spawnSync(path.join(LINUX, 'sign_release.sh'),
-  [s.dist, '--version', '1.0.1', '--seq', '2', '--url', 'https://github.com/aeolus-crypto/x/releases/tag/v1.0.1', '--security'],
-  { env: { ...s.env, GPG_KEY: s.fpr, UPDATE_KEY: s.upd, KEYS_DIR: s.keys, ...extraEnv } });
+  [s.dist],
+  { env: { ...s.env, GPG_KEY: s.fpr, KEYS_DIR: s.keys, ...extraEnv } });
 const verify = (s, dir) => spawnSync(path.join(LINUX, 'verify_release.sh'), [dir || s.dist, s.keys], { env: s.env });
 
 test('signed release verifies from a clean folder with only the public keys', { skip }, () => {
   const s = setup();
   const r = sign(s);
   assert.strictEqual(r.status, 0, r.stderr.toString());
-  for (const f of ['SHA256SUMS', 'SHA256SUMS.asc', 'update.json', 'update.json.sig']) assert.ok(fs.existsSync(path.join(s.dist, f)), f);
-  const m = JSON.parse(fs.readFileSync(path.join(s.dist, 'update.json')));
-  assert.strictEqual(m.files.length, 1); assert.strictEqual(m.seq, 2);
+  for (const f of ['SHA256SUMS', 'SHA256SUMS.asc']) assert.ok(fs.existsSync(path.join(s.dist, f)), f);
   const clean = fs.mkdtempSync(path.join(os.tmpdir(), 'aeolus-clean-'));
   for (const f of fs.readdirSync(s.dist)) fs.copyFileSync(path.join(s.dist, f), path.join(clean, f));
   const v = spawnSync(path.join(LINUX, 'verify_release.sh'), [clean, s.keys], { env: { ...process.env, GNUPGHOME: fs.mkdtempSync(path.join(os.tmpdir(), 'g-')) } });
   assert.strictEqual(v.status, 0, v.stderr.toString());
 });
 
-test('tampered AppImage, SHA256SUMS or update.json fails verification', { skip }, () => {
+test('tampered AppImage or SHA256SUMS fails verification', { skip }, () => {
   const s = setup();
   assert.strictEqual(sign(s).status, 0);
   const tamper = (f, fn) => { const p = path.join(s.dist, f); const o = fs.readFileSync(p); fn(p); const r = verify(s); fs.writeFileSync(p, o); return r; };
   assert.notStrictEqual(tamper('Aeolus-Desktop-v1.0.1-x86_64.AppImage', (p) => fs.appendFileSync(p, 'x')).status, 0);
   assert.notStrictEqual(tamper('SHA256SUMS', (p) => fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/^./, (c) => (c === '0' ? '1' : '0')))).status, 0);
-  assert.notStrictEqual(tamper('update.json', (p) => fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/"seq": ?2/, '"seq": 3'))).status, 0);
   assert.notStrictEqual(tamper('SHA256SUMS.asc', (p) => fs.unlinkSync(p)).status, 0);
   assert.strictEqual(verify(s).status, 0);
 });

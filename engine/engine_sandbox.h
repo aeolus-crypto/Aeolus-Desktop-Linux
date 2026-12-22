@@ -1,6 +1,6 @@
-// Process hardening for aeolus-engine (Linux): no core dumps, no debugger attach, key-safe crash
-// handling, no-new-privs and a seccomp filter. Every step is best effort, so an old kernel still runs
-// the wallet; what took effect is reported in the "ready" event.
+// Process hardening for aeolus-engine (Linux and macOS): no core dumps, no debugger attach, key-safe
+// crash handling, no-new-privs and a seccomp filter on Linux, a Seatbelt profile on macOS. Every step
+// is best effort, so an old kernel still runs the wallet; what took effect is reported in the "ready" event.
 #pragma once
 
 #include <string>
