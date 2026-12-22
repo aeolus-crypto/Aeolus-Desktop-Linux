@@ -110,7 +110,8 @@ class Engine extends EventEmitter {
       p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); });
       p.stdin.on('error', (e) => { this.log('engine stdin: ' + e.code); });
       p.on('error', (e) => { if (!started && this.proc === p) failed(e); });
-      p.on('exit', (code, sig) => {
+      p.on('close', (code, sig) => {   // unlike 'exit', this waits for the last stderr lines
+        if (!p.pid) return;
         const crashed = sig !== null || (code !== null && code >= 128);
         this.log('engine exited ' + (code !== null ? code : sig) + (crashed ? ' (crashed)' : '') +
           (errTail ? ': ' + errTail.trim() : ''));
