@@ -259,7 +259,8 @@ body.dsk-min{--m-line:rgba(255,255,255,.07);--m-mut:rgba(232,238,255,.5);--m-dim
 .dsk-min .m-pin .pg .pk[style*="visibility:hidden"]{display:none !important}
 .dsk-min #page-pin>div:last-child{align-items:center !important}
 .dsk-min #page-pin img[src="aeolus_logo.png"]{width:64px !important;height:64px !important;border-radius:16px !important}
-.dsk-min #pinlabel{display:none}
+.dsk-min #pinlabel{margin-top:18px !important;font-size:14px;color:#ff8f8f;text-align:center}
+.dsk-min #pinlabel.idle{visibility:hidden}
 .dsk-min #pindots{margin-top:30px}
 .dsk-min #page-pin .pg{margin-top:28px}
 .dsk-min #bio-btn{display:flex;align-items:center;gap:8px;color:rgba(232,238,255,.6) !important;font-size:14px !important;margin-top:24px}

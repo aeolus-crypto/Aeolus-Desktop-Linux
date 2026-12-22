@@ -790,6 +790,12 @@
     var brand = pg.querySelector('img[src="aeolus_logo.png"]');
     if (brand) { var p = brand.parentNode; var kids = p.children; if (kids[1]) { kids[1].textContent = 'Welcome back'; kids[1].className = 'm-h mid'; } if (kids[2]) { kids[2].textContent = 'Enter your PIN to unlock Aeolus Wallet.'; kids[2].className = 'm-sub'; } }
     var b = $('bio-btn'); if (b) b.innerHTML = IC.fp + '<span>Unlock with fingerprint</span>';
+    // The subtitle already asks for the PIN, so the label only shows warnings: wrong PIN, attempts left, wait time.
+    var pl = $('pinlabel');
+    if (pl) {
+      var idle = function () { pl.classList.toggle('idle', /^Enter your \w+$/.test(pl.textContent)); };
+      idle(); new MutationObserver(idle).observe(pl, { childList: true, characterData: true, subtree: true });
+    }
     var pd = $('pindots'); if (pd && !$('m-unlock-hint')) pd.parentNode.insertBefore(el('div', { class: 'm-typehint', id: 'm-unlock-hint' }, 'Type your PIN on the keyboard'), pd.nextSibling);
   }
   function minImport() {
