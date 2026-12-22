@@ -37,6 +37,7 @@ if [ "${1:-}" != "--inside" ]; then
   fetch "$BOOST_FILE" "$BOOST_SHA256" "$BOOST_URLS"
   fetch "$LIBEVENT_FILE" "$LIBEVENT_SHA256" "$LIBEVENT_URLS"
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
+  fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
   # pinned zephyr + zephyr-cpp (by commit) with the security backports
   [ -d "$ROOT/zephyr-engine/work/zephyr/.git" ] || ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
@@ -62,7 +63,7 @@ rm -f /etc/apt/sources.list.d/*
 apt-get update -qq
 # No libssl/libsodium/libunbound/libzmq/libboost/libexpat/libevent -dev packages: those come from deps.env.
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
-  patchelf bzip2 xz-utils file libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev zlib1g-dev \
+  patchelf bzip2 xz-utils file libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
   libseccomp-dev >/dev/null
 NP=$(nproc)
 P=/src/linux/work/prefix                        # static dependency prefix (cached between builds)
@@ -98,6 +99,8 @@ if [ ! -f "$STAMP" ]; then
       --with-libraries=chrono,date_time,filesystem,locale,program_options,regex,serialization,system,thread >/dev/null &&
     ./b2 -j$NP -d0 variant=release link=static runtime-link=shared threading=multi cxxstd=17 --layout=system \
       boost.locale.icu=off cxxflags="$CXXFLAGS" cflags="$CFLAGS" --prefix="$P" install)
+  D=$(unpack "$ZLIB_FILE"); (cd "$D" && ./configure --static --prefix="$P" >/dev/null && make -j$NP libz.a >/dev/null &&
+    mkdir -p "$P/include" "$P/lib" && cp zlib.h zconf.h "$P/include/" && cp libz.a "$P/lib/")
   D=$(unpack "$LIBEVENT_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
       --disable-openssl --disable-libevent-regress --disable-samples --disable-debug-mode && make -j$NP >/dev/null && make install >/dev/null)
   unset CFLAGS CXXFLAGS
@@ -125,7 +128,8 @@ cmake --build $EB -j$NP >/dev/null
 rm -rf /tmp/tor && mkdir /tmp/tor && tar -xzf "$SRC/$TOR_FILE" -C /tmp/tor --strip-components=1 --no-same-owner
 (cd /tmp/tor && CFLAGS="-O2 $MAP" ./configure -q --disable-asciidoc --disable-manpage --disable-html-manual \
    --disable-unittests --disable-systemd --disable-lzma --disable-zstd --disable-module-relay --disable-module-dirauth \
-   --enable-static-openssl --with-openssl-dir="$P" --enable-static-libevent --with-libevent-dir="$P" >/dev/null &&
+   --enable-static-openssl --with-openssl-dir="$P" --enable-static-libevent --with-libevent-dir="$P" \
+   --enable-static-zlib --with-zlib-dir="$P" >/dev/null &&
  make -j$NP >/dev/null)
 
 BIN=/src/app/resources/bin; rm -rf $BIN; mkdir -p $BIN/lib
@@ -138,13 +142,13 @@ for B in $BIN/aeolus-engine $BIN/tor; do
 done
 for L in $BIN/lib/*.so*; do patchelf --set-rpath '$ORIGIN' $L; done
 # none of the pinned libraries may come from the system
-if ls $BIN/lib | grep -Eq '^lib(ssl|crypto|sodium|unbound|zmq|boost|icu|expat|event)'; then
+if ls $BIN/lib | grep -Eq '^lib(ssl|crypto|sodium|unbound|zmq|boost|icu|expat|event|z\.so)'; then
   echo "ERROR: a system copy of a pinned library was bundled:" >&2; ls $BIN/lib >&2; exit 1
 fi
 {
   echo "built-from: $(git -C /src rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "image: $BUILD_IMAGE"; echo "apt-snapshot: $APT_SNAPSHOT"; echo "source-date-epoch: $SOURCE_DATE_EPOCH"
-  echo "openssl $OPENSSL_VERSION, libsodium $SODIUM_VERSION, unbound $UNBOUND_VERSION, expat $EXPAT_VERSION, zeromq $ZEROMQ_VERSION, boost $BOOST_VERSION, libevent $LIBEVENT_VERSION, tor $TOR_VERSION"
+  echo "openssl $OPENSSL_VERSION, libsodium $SODIUM_VERSION, unbound $UNBOUND_VERSION, expat $EXPAT_VERSION, zeromq $ZEROMQ_VERSION, boost $BOOST_VERSION, libevent $LIBEVENT_VERSION, zlib $ZLIB_VERSION, tor $TOR_VERSION"
   (cd $BIN && find . -type f ! -name BUILDINFO | LC_ALL=C sort | xargs sha256sum)
 } > $BIN/BUILDINFO
 touch -h -d "@$SOURCE_DATE_EPOCH" $BIN/* $BIN/lib/* $BIN/lib $BIN
