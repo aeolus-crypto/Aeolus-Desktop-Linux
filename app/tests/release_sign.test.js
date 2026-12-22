@@ -49,10 +49,6 @@ test('signed release verifies from a clean folder with only the public keys', { 
   for (const f of fs.readdirSync(s.dist)) fs.copyFileSync(path.join(s.dist, f), path.join(clean, f));
   const v = spawnSync(path.join(LINUX, 'verify_release.sh'), [clean, s.keys], { env: { ...process.env, GNUPGHOME: fs.mkdtempSync(path.join(os.tmpdir(), 'g-')) } });
   assert.strictEqual(v.status, 0, v.stderr.toString());
-  const { verifyManifest } = require('../src/main/update');
-  const ok = verifyManifest(fs.readFileSync(path.join(s.dist, 'update.json')), fs.readFileSync(path.join(s.dist, 'update.json.sig')),
-    fs.readFileSync(path.join(s.keys, 'aeolus-update-signing.pub.pem'), 'utf8'), { currentVersion: '1.0.0' });
-  assert.strictEqual(ok.update, true);
 });
 
 test('tampered AppImage, SHA256SUMS or update.json fails verification', { skip }, () => {

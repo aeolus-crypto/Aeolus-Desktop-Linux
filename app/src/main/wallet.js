@@ -280,7 +280,7 @@ class WalletPlugin {
 
   _query(m) { return this._serial(async () => { if (!this.open) throw new Error('No wallet'); return this.engine.call(m); }); }
   async getTxHistory() { const r = await this._query('tx_history'); try { process.stdout.write('[engine] history rows ' + ((r && (r.txs || r.transactions || r).length) || 0) + '\n'); } catch (_) {} return r; }
-  async getBalances() { const r = await this._query('balances'); try { process.stdout.write('[engine] balances ' + JSON.stringify({ total: r.total, unlocked: r.unlocked }) + '\n'); } catch (_) {} return r; }
+  getBalances() { return this._query('balances'); }
   getReserveInfo() { return this._query('reserve_info'); }
 
   async validateAddress({ address = '' }) {

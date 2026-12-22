@@ -24,13 +24,13 @@ const { WalletPlugin } = require('./wallet');
 const { BackgroundSync, PaymentAlerts, AutoLock } = require('./background');
 const { watchScreenLock } = require('../platform/screenlock');
 const privacy = require('../core/privacy');
-const { startUpdateChecks } = require('./updater');
 
 app.setName('Aeolus Wallet');
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 // Release builds refuse debugging switches; every renderer sandboxed (shellguard.js).
-require('./shellguard').install(app);
+const { install: installGuards, pageFile } = require('./shellguard');
+installGuards(app);
 
 // The page is served from app://aeolus/ (a standard, secure origin: crypto.subtle works, no file://).
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false } }]);
@@ -478,12 +478,8 @@ function applyProxy() {
 function createWindow() {
   const ses = session.fromPartition('persist:aeolus');
   ses.protocol.handle('app', (req) => {
-    const u = new URL(req.url);
-    if (u.host !== 'aeolus') return new Response('not found', { status: 404 });
-    const rel = path.normalize(decodeURIComponent(u.pathname)).replace(/^([/\\])+/, '') || 'index.html';
-    const file = path.join(WWW, rel);
-    if (!file.startsWith(WWW + path.sep)) return new Response('not found', { status: 404 });
-    return net.fetch('file://' + file);
+    const file = pageFile(WWW, req.url);
+    return file ? net.fetch(file) : new Response('not found', { status: 404 });
   });
   // Camera only (QR scanner); no microphone, no geolocation, no notifications from the page.
   ses.setPermissionRequestHandler((wc, perm, cb, details) => {
@@ -588,7 +584,6 @@ app.whenReady().then(async () => {
   powerMonitor.on('lock-screen', () => ctx.autoLock.request('screen locked'));
   screenLockWatch = watchScreenLock(() => ctx.autoLock.request('screen locked'), { log });
   powerMonitor.on('resume', () => ctx.bg.kick(5_000));
-  startUpdateChecks({ ctx, icon: ICON, log });
 });
 let screenLockWatch = null;
 

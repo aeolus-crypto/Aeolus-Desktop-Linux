@@ -11,8 +11,7 @@
 #
 # Writes into <dist-dir>: SHA256SUMS, SHA256SUMS.asc (armored detached GPG signature), update.json and
 # update.json.sig (raw Ed25519 signature), then re-verifies everything with linux/verify_release.sh using
-# only the public keys in linux/keys/. --seq must grow with every published manifest: the app refuses a
-# manifest whose seq is lower than one it has already seen.
+# only the public keys in linux/keys/. --seq must grow with every published manifest.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIST="${1:?dist dir}"; shift

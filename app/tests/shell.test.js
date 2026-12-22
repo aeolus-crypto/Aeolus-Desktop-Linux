@@ -2,6 +2,8 @@
 // Electron shell hardening: fuses, debug-switch refusal, sandbox and web-contents guard (no Electron needed).
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 
 test('fuses: package.json turns off Node, inspect and NODE_OPTIONS, turns on asar-only and integrity', () => {
   const f = require('../package.json').build.electronFuses;
@@ -69,4 +71,26 @@ test('web-contents-created guard denies popups, webviews and outside navigation'
   ev['will-navigate'](e, 'https://evil.example/');
   ev['will-navigate'](e, 'app://aeolus/index.html');
   assert.strictEqual(prevented, 2);
+});
+
+test('app:// addresses only reach files inside the page folder', () => {
+  const { pageFile } = require('../src/main/shellguard');
+  const { fileURLToPath } = require('url');
+  const www = path.join(path.parse(__dirname).root, 'opt', 'aeolus', 'www');
+  assert.strictEqual(fileURLToPath(pageFile(www, 'app://aeolus/')), path.join(www, 'index.html'));
+  assert.strictEqual(fileURLToPath(pageFile(www, 'app://aeolus/index.html?x=1#y')), path.join(www, 'index.html'));
+  assert.strictEqual(fileURLToPath(pageFile(www, 'app://aeolus/desktop/desktop.js')), path.join(www, 'desktop', 'desktop.js'));
+  for (const a of ['..%5C..%5Csecret', '%5C..%5C..%5Csecret', '..%5c..%5csecret', 'x%5C..%5C..%5C..%5Csecret', '%00', '%E0%A4%A']) {
+    assert.strictEqual(pageFile(www, 'app://aeolus/' + a), null, a);
+  }
+  assert.strictEqual(pageFile(www, 'app://other/index.html'), null);
+  assert.strictEqual(pageFile(www, 'not a url'), null);
+  // anything else that is served still lands inside www, also after the URL is parsed again
+  for (const a of ['../../secret', '%2e%2e/%2e%2e/secret', 'a%2F..%2F..%2F..%2Fsecret', '%252e%252e%252fsecret', '..%255Csecret', '%2F%2Fhost/share', 'a%23b', 'a%3Fb']) {
+    const f = pageFile(www, 'app://aeolus/' + a);
+    if (f !== null) assert.ok(fileURLToPath(new URL(f).href).startsWith(www + path.sep), a + ' -> ' + f);
+  }
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /pageFile\(WWW, req\.url\)/);
+  assert.ok(!/'file:\/\/'/.test(main), 'main.js builds a file URL itself');
 });
