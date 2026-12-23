@@ -70,3 +70,23 @@ test('thousands commas typed key by key keep their value', () => {
     assert.equal(el.value, want, typed);
   }
 });
+
+test('wallet setup stops when the PIN could not be stored for sending', async () => {
+  const run = async (enrolled) => {
+    const W = {}, calls = [];
+    const ctx = vm.createContext({
+      W, console: { log() {}, warn() {}, error() {} }, localStorage: { setItem() {} }, setTimeout() {}, syncNow() {},
+      curWallet: { mnemonic: 'words', restoreHeight: 5, imported: true }, _setupMode: 'pin6', _pepperCache: null, _kdfCache: {},
+      _isDesktop: () => true, _zwPlugin: () => ({ wipe: async () => {} }), saveSecure: async () => {}, _enrollSendPin: async () => enrolled,
+      _clearSeedDom() {}, save() {}, toast: (t) => calls.push(t), enterApp: () => calls.push('enter'),
+    });
+    vm.runInContext(fnSrc('_setupNoun').trim() + '\n' + fnSrc('finishPinSetup'), ctx);
+    await ctx.finishPinSetup('482913', 'pin6');
+    return { W, calls };
+  };
+  const bad = await run(false);
+  assert.equal(bad.W.wallet, undefined);
+  assert.ok(!bad.calls.includes('enter'));
+  assert.match(bad.calls[0], /Could not finish setting your PIN/);
+  assert.ok((await run(true)).calls.includes('enter'));
+});

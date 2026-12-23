@@ -151,7 +151,7 @@ function showPaymentAlert(n) {
 }
 
 function showWindow() {
-  if (!started || quitting || !win) return;
+  if (quitting || !win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -577,6 +577,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   setUp();
   await applyProxy();
+  if (quitting) return;
   createWindow();
   createTray();
   powerMonitor.on('suspend', () => ctx.autoLock.request('suspend'));

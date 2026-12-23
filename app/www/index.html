@@ -1924,16 +1924,6 @@ async function fetchPrices(){
       W.prices = {ZPH:r.ZPH, ZSD:r.ZSD, ZRS:r.ZRS, ZYS:r.ZYS};
       W.rates = (r.rates && typeof r.rates === 'object') ? r.rates : null;
       try { localStorage.setItem('zw_prices_cache', JSON.stringify(W.prices)); } catch(e){}
-function _askTip(){
-  return _withTimeout(nativePost(fixNodeUrl(W.nodeUrl||'https://node.lateo.dev:443')+'/json_rpc', {jsonrpc:'2.0',id:'0',method:'get_info'})
-    .then(function(j){ return (j&&j.result&&j.result.height)?j.result.height:0; }), 4000);
-}
-// Starting above the chain tip would find nothing. An unreachable node gives no answer, so the height is accepted.
-async function _heightTooHigh(h){
-  if(!(h > 0)) return '';
-  var tip = 0; try{ tip = await _askTip(); }catch(e){}
-  return (tip > 0 && h > tip) ? 'That block does not exist yet — the chain is at block ' + tip.toLocaleString() : '';
-}
       try { if(W.rates) localStorage.setItem('zw_rates_cache', JSON.stringify(W.rates)); } catch(e){}
       save(); updBals();
       return;
@@ -2043,10 +2033,19 @@ async function takeNewWallet(){
   var w = p ? await p : null;
   return w || await genWallet();
 }
+function _askTip(){
+  return _withTimeout(nativePost(fixNodeUrl(W.nodeUrl||'https://node.lateo.dev:443')+'/json_rpc', {jsonrpc:'2.0',id:'0',method:'get_info'})
+    .then(function(j){ return (j&&j.result&&j.result.height)?j.result.height:0; }), 4000);
+}
+// Starting above the chain tip would find nothing. An unreachable node gives no answer, so the height is accepted.
+async function _heightTooHigh(h){
+  if(!(h > 0)) return '';
+  var tip = 0; try{ tip = await _askTip(); }catch(e){}
+  return (tip > 0 && h > tip) ? 'That block does not exist yet — the chain is at block ' + tip.toLocaleString() : '';
+}
 async function fetchNewWalletTip(){
   for(var attempt=0; attempt<3; attempt++){
     try{
-function _setupNoun(){ return _setupMode==='pass' ? 'passphrase' : 'PIN'; }
       var h = await _askTip();
       if(h>0) return h;
     }catch(e){
@@ -2074,7 +2073,6 @@ async function goCreate(){
     if(_tip>0){ curWallet.restoreHeight=_tip; W.scanHeight=_tip; console.log('[CREATE] new wallet starts at block '+_tip); }
     else{ console.warn('[CREATE] All tip fetches failed — scanHeight=0, will retry at sync time'); }
     renderSeed('seed-display',curWallet.mnemonic);
-  if(!(await _enrollSendPin(secret))){ toast('❌ Could not finish setting your '+_setupNoun()+' — enter it again to retry', 6000); return; }
     if(btn){btn.disabled=false;btn.style.opacity='1';}
     hideLoad();
   }catch(e){
@@ -2103,10 +2101,6 @@ function copySeed(){
   toast('Seed copied — clipboard will clear in 30s', 4500);
   if(_seedClipTimer){ clearTimeout(_seedClipTimer); _seedClipTimer = null; }
   _seedClipTimer = setTimeout(function(){
-function _readHeight(id){
-  var e = document.getElementById(id), n = Math.floor(Number(e && e.value));
-  return isFinite(n) && n > 0 ? n : 0;
-}
     _seedClipTimer = null;
     try{ if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('').catch(function(){}); }catch(e){}
   }, 30000);
@@ -2161,6 +2155,7 @@ function sp(d){
   },150);}
 }
 function spd(){if(spBuf.length>0){spBuf=spBuf.slice(0,-1);updDots('spindots','spd',spBuf);}}
+function _setupNoun(){ return _setupMode==='pass' ? 'passphrase' : 'PIN'; }
 async function finishPinSetup(secret, mode){
   if(!curWallet){ toast('❌ No wallet data — please start again', 4000); return; }
   var _isImportWallet = !!(curWallet.mnemonic && curWallet.restoreHeight !== undefined);
@@ -2188,6 +2183,7 @@ async function finishPinSetup(secret, mode){
   if(_isDesktop() && !W.wallet){ _pepperCache = null; _kdfCache = {}; _zwPlugin().wipe().catch(function(){}); }
   try { await saveSecure(secret, curWallet); }
   catch(e){ console.error('[PINCONFIRM] secure save failed'); toast('❌ Could not save your keys securely — please try again', 5000); return; }
+  if(!(await _enrollSendPin(secret))){ toast('❌ Could not finish setting your '+_setupNoun()+' — enter it again to retry', 6000); return; }
   try{ localStorage.setItem('zw_pin_mode', mode); }catch(e){}
   _locked = false;
   W.pin=secret; W.wallet=curWallet; W._hasPinSet=true;
@@ -2216,6 +2212,10 @@ function selectSyncOpt(opt, btn) {
   document.getElementById('restore-height-wrap').style.display = opt === 1 ? 'block' : 'none';
 }
 
+function _readHeight(id){
+  var e = document.getElementById(id), n = Math.floor(Number(e && e.value));
+  return isFinite(n) && n > 0 ? n : 0;
+}
 async function doImportSeed(){
   const phrase = document.getElementById('imp-seed').value.trim();
   const st = document.getElementById('imp-seed-status');
@@ -3456,13 +3456,6 @@ async function doBlockchainSync(){
           ['ZPH','ZSD','ZRS','ZYS'].forEach(function(k){
             var hasConfirmedTx = (W.transactions||[]).some(function(t){ return t.asset===k && t.confirmed!==false; });
             if(hasConfirmedTx){ _wSyncStartBals[k] = W.balances[k]||0; _wSyncStartTot[k] = (W.balances[k]||0)+((W.lockedBals&&W.lockedBals[k])||0); }
-// A typed comma becomes a dot at once, so a second separator after three more digits shows it was a thousands one.
-function _typedAmt(el){
-  var s = String(el.value || '');
-  if(el._comma && /^[1-9]\d*\.\d{3}[.,]$/.test(s)){ el._comma = false; return s.replace('.', '').replace(/,$/, ''); }
-  if(/^\d*,$/.test(s)) el._comma = true; else if(s.indexOf('.') < 0) el._comma = false;
-  return s;
-}
           });
           console.log('[SYNC-W] syncStartBals='+JSON.stringify(_wSyncStartBals)+' (0 means missing txs will be recreated)');
 
@@ -3683,6 +3676,13 @@ function cleanAmountStr(raw, maxDec){
   var i = s.indexOf('.');
   if(i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '').slice(0, maxDec);
   if(s[0] === '.') s = '0' + s;
+  return s;
+}
+// A typed comma becomes a dot at once, so a second separator after three more digits shows it was a thousands one.
+function _typedAmt(el){
+  var s = String(el.value || '');
+  if(el._comma && /^[1-9]\d*\.\d{3}[.,]$/.test(s)){ el._comma = false; return s.replace('.', '').replace(/,$/, ''); }
+  if(/^\d*,$/.test(s)) el._comma = true; else if(s.indexOf('.') < 0) el._comma = false;
   return s;
 }
 function amtClean(el, maxDec){
@@ -4728,7 +4728,6 @@ async function startWebCamScanner(){
   var vid = document.getElementById('qr-video');
   var cvs = document.getElementById('qr-canvas');
   if(!vid || !cvs){ setText('qr-scan-status','Scanner unavailable'); return; }
-  setText('cp-name','Change '+_authNoun());
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     setText('qr-scan-status','Camera not supported \u2014 paste the address instead');
     showQrPasteFallback();
@@ -4799,7 +4798,6 @@ function _qrScanLoop(){
       var sx = Math.round((vw-sw)/2), sy = Math.round((vh-sh)/2);
       var TARGET = 720;
       var dw = TARGET, dh = Math.round(TARGET*(sh/sw));
-  setText('cp-title','Change '+_authNoun());
       cvs.width = dw; cvs.height = dh;
       var ctx = cvs.getContext('2d', {willReadFrequently:true});
       ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, dw, dh);
@@ -4983,8 +4981,6 @@ function _fitAssetText(){
   fit(names, 15, 12.5, function(e){ return e.scrollWidth > e.clientWidth + 0.5; });
   if(names.some(function(e){ return e.scrollWidth > e.clientWidth + 0.5; })){
     names.forEach(function(e){ e.style.whiteSpace = 'normal'; e.style.lineHeight = '1.2'; });
-  var prevScan = W.scanHeight, prevIntent = window._intentionalRescan, prevPending = null;
-  try{ prevPending = localStorage.getItem('zw_full_rescan_pending'); }catch(e){}
     fit(names, 14, 11, function(e){ return e.scrollHeight > parseFloat(getComputedStyle(e).fontSize) * 1.2 * 2 + 1; });
   }
   var h = 0; rows.forEach(function(r){ h = Math.max(h, r.getBoundingClientRect().height); });
@@ -5029,15 +5025,6 @@ function renderPagination(totalTxs, currentPage, containerId) {
   if(currentPage > 0){
     html += '<button onclick="changeTxPage(-1)" style="background:var(--dim);border:1px solid var(--border);color:var(--light);border-radius:10px;padding:8px 16px;font-family:var(--font);font-size:13px;cursor:pointer">← Prev</button>';
   }
-    var why = /(Not connected to a node|The node is still syncing)\. Nothing was changed.*/.exec((e && e.message) || '');
-    if(why){   // the engine refused before touching the wallet, so there is nothing to rebuild
-      if(W.scanHeight === h) W.scanHeight = prevScan;
-      window._intentionalRescan = prevIntent;
-      try{ if(prevPending === null) localStorage.removeItem('zw_full_rescan_pending'); }catch(_){}
-      try{ save(); }catch(_){}
-      toast(why[0], 6000);
-      return true;
-    }
   html += '<span style="font-size:13px;color:var(--muted)">'+(currentPage+1)+' / '+totalPages+'</span>';
   if(currentPage < totalPages - 1){
     html += '<button onclick="changeTxPage(1)" style="background:var(--dim);border:1px solid var(--border);color:var(--light);border-radius:10px;padding:8px 16px;font-family:var(--font);font-size:13px;cursor:pointer">Next →</button>';
@@ -5065,7 +5052,6 @@ function _histItems(){
   var items = [];
   txs.forEach(function(t){
     if(t.type === 'out' && t.swapTo){
-  _rescanGen++; _rescanBusy = false; clearTimeout(_rescanRefreshTimer);
       var got = 0;
       txs.forEach(function(x){ if(x.type === 'in' && x.txid === t.txid && x.asset === t.swapTo) got += (Number(x.amount) || 0); });
       var realId = (t.txid && String(t.txid).indexOf('pending') !== 0) ? t.txid : '';
@@ -5312,6 +5298,7 @@ function copyTxidFromRow(e){
 }
 
 function updSettings(){
+  setText('cp-name','Change '+_authNoun());
   const node=getAllNodes()[selectedNodeIdx]||getAllNodes()[0];
   setText('node-sub',node?node.name:'Not connected');
   if(W.wallet&&W.wallet.address)setText('addr-short',W.wallet.address.slice(0,12)+'...'+W.wallet.address.slice(-8));
@@ -5383,6 +5370,7 @@ function cpOpen(){
   _cpNewMode = _pinMode()==='pin8' ? 'pin8' : 'pin6';
   document.getElementById('cp-mode-row').style.display='none';
   _showDots('chg-pd', _pinLen()); updDots('chg-dots','chg-pd','');
+  setText('cp-title','Change '+_authNoun());
   setText('chg-label','Enter your current '+_authNoun());
   goPage('page-chg-pin');
   if(isPinLocked()) startPinLockCountdown(); else setPinKeypadEnabled(true);
@@ -5566,6 +5554,8 @@ var _rescanBusy = false, _rescanGen = 0, _rescanRefreshTimer = 0;
 async function _nativeRescan(h, label){
   if(_rescanBusy) console.log('[RESCAN] a rescan was already running — restarting from block ' + h);
   var gen = ++_rescanGen;
+  var prevScan = W.scanHeight, prevIntent = window._intentionalRescan, prevPending = null;
+  try{ prevPending = localStorage.getItem('zw_full_rescan_pending'); }catch(e){}
   _rescanBusy = true;
   clearTimeout(_rescanRefreshTimer);
   _syncGen++; _syncAbort = true; _syncFailCount = 0;
@@ -5610,6 +5600,15 @@ async function _nativeRescan(h, label){
     if(gen !== _rescanGen) return true;
     console.warn('[RESCAN] native rescan error:', e && e.message);
     if(_locked) return true;
+    var why = /(Not connected to a node|The node is still syncing)\. Nothing was changed.*/.exec((e && e.message) || '');
+    if(why){   // the engine refused before touching the wallet, so there is nothing to rebuild
+      if(W.scanHeight === h) W.scanHeight = prevScan;
+      window._intentionalRescan = prevIntent;
+      try{ if(prevPending === null) localStorage.removeItem('zw_full_rescan_pending'); }catch(_){}
+      try{ save(); }catch(_){}
+      toast(why[0], 6000);
+      return true;
+    }
   }finally{
     if(gen !== _rescanGen) return true;           // only the newest rescan resumes syncing
     _rescanBusy = false;
@@ -5639,6 +5638,7 @@ async function doWipe(opts){
   _clearSeedDom();
   // Stop any in-flight sync FIRST so engine callbacks can't write back to cleared state
   _syncGen++;
+  _rescanGen++; _rescanBusy = false; clearTimeout(_rescanRefreshTimer);
   _syncAbort = true; _syncing = false; _activeSyncPromise = null; _syncFailCount = 0;
   _daemonUnsynced = false;
   clearTimeout(_nextSyncTimer); _nextSyncTimer = null;
