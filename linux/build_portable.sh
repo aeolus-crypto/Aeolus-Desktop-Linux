@@ -6,7 +6,7 @@
 # the commit, build paths mapped out of the binaries. linux/check_reproducible.sh builds twice and compares.
 #
 # Run on the host:  linux/build_portable.sh   (needs docker and git)
-#   BUILD_CA_BUNDLE=/path/ca.crt   extra CA for a TLS-intercepting proxy (mounted, used by apt/curl/git)
+#   BUILD_CA_BUNDLE=/path/ca.crt   CA certificates to use instead of this computer's own (mounted, used by apt/curl/git)
 # Output: app/resources/bin/{aeolus-engine,tor,lib/}, plus app/resources/bin/BUILDINFO
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,26 +41,27 @@ if [ "${1:-}" != "--inside" ]; then
   # pinned zephyr + zephyr-cpp (by commit) with the security backports
   [ -d "$ROOT/zephyr-engine/work/zephyr/.git" ] || ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
-  CA_ARGS=()
-  [ -n "${BUILD_CA_BUNDLE:-}" ] && CA_ARGS=(-v "$BUILD_CA_BUNDLE:/etc/aeolus-build-ca.crt:ro" -e BUILD_CA=/etc/aeolus-build-ca.crt)
+  # The snapshot server only answers over https, and the bare image has no CA certificates of its own.
+  CA="${BUILD_CA_BUNDLE:-}"
+  for F in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do
+    [ -n "$CA" ] || [ ! -f "$F" ] || CA="$F"
+  done
+  [ -f "$CA" ] || { echo "no CA certificates found: install ca-certificates or set BUILD_CA_BUNDLE" >&2; exit 1; }
   exec docker run --rm --network host -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY -e no_proxy \
-    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "${CA_ARGS[@]}" ${EXTRA_DOCKER_ARGS:-} \
+    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -v "$(readlink -f "$CA"):/etc/aeolus-build-ca.crt:ro" ${EXTRA_DOCKER_ARGS:-} \
     -v "$ROOT:/src" -w /src "$BUILD_IMAGE" bash /src/linux/build_portable.sh --inside
 fi
 
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C TZ=UTC
 SRC=/src/linux/work/sources
 # apt from the dated snapshot: the same package versions on every build. apt checks the archive signature.
-if [ -n "${BUILD_CA:-}" ]; then
-  SCHEME=https; echo "Acquire::https::CAInfo \"$BUILD_CA\";" > /etc/apt/apt.conf.d/99ca
-  export CURL_CA_BUNDLE="$BUILD_CA" GIT_SSL_CAINFO="$BUILD_CA"
-else
-  SCHEME=http
-fi
-S="$SCHEME://snapshot.ubuntu.com/ubuntu/$APT_SNAPSHOT"
+BUILD_CA=/etc/aeolus-build-ca.crt
+echo "Acquire::https::CAInfo \"$BUILD_CA\";" > /etc/apt/apt.conf.d/99ca
+export CURL_CA_BUNDLE="$BUILD_CA" GIT_SSL_CAINFO="$BUILD_CA"
+S="https://snapshot.ubuntu.com/ubuntu/$APT_SNAPSHOT"
 printf 'deb %s jammy main universe\ndeb %s jammy-updates main universe\ndeb %s jammy-security main universe\n' "$S" "$S" "$S" > /etc/apt/sources.list
 rm -f /etc/apt/sources.list.d/*
-apt-get update -qq
+apt-get update -qq --error-on=any
 # No libssl/libsodium/libunbound/libzmq/libboost/libexpat/libevent -dev packages: those come from deps.env.
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
   patchelf bzip2 xz-utils file libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
