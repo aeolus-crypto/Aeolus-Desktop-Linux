@@ -261,8 +261,8 @@ body.dsk-min{--m-line:rgba(255,255,255,.07);--m-mut:rgba(232,238,255,.5);--m-dim
 .dsk-min #page-pin .pg{margin-top:28px}
 .dsk-min #bio-btn{display:flex;align-items:center;gap:8px;color:rgba(232,238,255,.6) !important;font-size:14px !important;margin-top:24px}
 .dsk-min #bio-btn:hover{color:#fff !important}
-.dsk-min .m-import{padding:56px 110px 40px !important;justify-content:flex-start !important;align-items:stretch !important;overflow:hidden}
-.dsk-min .m-import>*{max-width:none !important;width:auto !important}
+.dsk-min .m-import{padding:56px 110px 40px !important;justify-content:flex-start !important;align-items:stretch !important;overflow-y:auto}
+.dsk-min .m-import>*{flex-shrink:0;max-width:none !important;width:auto !important}
 .dsk-min .m-import .scroll{padding:0 !important;overflow:hidden !important;flex:0 0 auto}
 .dsk-min .m-imphead .ds-h,.dsk-min .m-imphead .ds-sub{}
 .dsk-min .m-imphead .ds-h{font-size:40px;font-weight:700;letter-spacing:-1px;line-height:1.1;margin-top:42px}
@@ -365,7 +365,7 @@ body.dsk-min{--m-line:rgba(255,255,255,.07);--m-mut:rgba(232,238,255,.5);--m-dim
 .dsk-min .m-live{margin-left:auto;font-size:12.5px;color:var(--m-mut);display:flex;align-items:center;gap:8px}
 .dsk-min .m-live i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.3)}
 .dsk-min .m-live i.ok{background:#3DDC97;box-shadow:0 0 8px #3DDC97}.dsk-min .m-live i.bad{background:#FF5370}
-.dsk-min .m-cbody{overflow:hidden !important;padding-top:20px !important}
+.dsk-min .m-cbody{overflow-y:auto !important;padding-top:20px !important}
 .dsk-min .rrt-h{display:flex;align-items:baseline;gap:12px;font-size:13px}
 .dsk-min .rrt-h .k{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;font-weight:600;color:var(--m-dim)}
 .dsk-min .rrt-h b{font-size:17px;font-weight:700}.dsk-min .rrt-h .muted{color:var(--m-mut)}
@@ -555,3 +555,8 @@ body.dsk-wp.dsk-min #dsk-actions button.on:first-child{background:rgba(255,255,2
 .sh,.dsk-min #sh-seed.open,.dsk-min #sh-fiat.open{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent}
 #dsk-settings #dsk-lock-idle,.dsk-min .m-grp #dsk-lock-idle{flex-wrap:wrap}
 #dsk-settings #dsk-lock-idle>div:first-child,.dsk-min .m-grp #dsk-lock-idle>div:first-child{flex-basis:240px}
+.dsk-min #page-node .node-card[style*="--accent"]{border-color:#7C5CFC !important;box-shadow:0 0 0 1px #7C5CFC !important}
+body.dsk-wp #home-scroll{overflow-y:auto !important}
+body.dsk-wp #home-scroll>*{flex-shrink:0}
+@media (max-height:720px){body.dsk-min #page-import-seed{padding-top:28px !important;padding-bottom:24px !important}.dsk-min .m-imphead .ds-h{margin-top:18px;font-size:34px}.dsk-min .m-inwords{margin:20px 0 16px}.dsk-min .m-inwords .sw{padding:0 !important}.dsk-min .m-inwords input.stxt{padding:4px 0 !important}}
+@media (max-width:1100px){body.dsk-min #page-import-seed{padding-left:48px !important;padding-right:48px !important}.dsk-min .m-inwords{gap:0 26px}.dsk-min .m-inwords input.stxt{font-size:16px !important}.dsk-min .m-grp .row{flex-wrap:wrap}.dsk-min .m-grp .row>div:first-child{flex-basis:200px}}

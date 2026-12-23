@@ -61,7 +61,7 @@
 
   function sidebar() {
     var s = el('aside', { id: 'dsk-side' });
-    s.innerHTML = '<div class="brand"><img src="aeolus_logo.png" alt=""><div><div class="n">Aeolus Wallet</div><div class="s">v1.0</div></div></div>' +
+    s.innerHTML = '<div class="brand"><img src="aeolus_logo.png" alt=""><div><div class="n">Aeolus Wallet</div><div class="s">v1.1</div></div></div>' +
       '<nav>' + TABS.map(function (t) { return '<button class="it" data-tab="' + t.id + '">' + ICON[t.icon] + '<span>' + t.label + '</span></button>'; }).join('') + '</nav>' +
       '<div class="grow"></div>' +
       '<div class="stat"><div class="r"><span><span class="dot" id="dsk-s-dot"></span>Node</span><span class="v" id="dsk-s-node">—</span></div>' +
@@ -459,7 +459,7 @@
     });
   }
   function passUi(focus) {
-    try { var nn = _authNoun(), h = $('m-unlock-hint'); if (h) h.style.display = nn === 'PIN' ? '' : 'none'; var sb = document.querySelector('#page-pin .m-sub'); if (sb) sb.textContent = 'Enter your ' + nn + ' to unlock Aeolus Wallet.'; } catch (e) {}
+    try { var nn = _authNoun(), h = $('m-unlock-hint'); if (h) h.style.display = nn === 'PIN' ? '' : 'none'; var sb = document.querySelector('#page-pin .m-sub'); if (sb) sb.textContent = 'Enter your ' + nn + ' to unlock Aeolus Wallet.'; set('bgsync-note', 'Sending always needs your ' + nn + '.'); } catch (e) {}
     var a1 = $('setup-mode-row-alt'); if (a1) a1.textContent = _setupMode === PASS ? 'Use a PIN instead' : 'Use a passphrase instead';
     var a2 = $('cp-mode-row-alt');
     if (a2) { a2.textContent = _cpNewMode === PASS ? 'Use a PIN instead' : 'Use a passphrase instead'; var cr = $('cp-mode-row'); a2.style.display = cr && cr.style.display !== 'none' ? '' : 'none'; }
@@ -500,7 +500,7 @@
       '<div class="seg"><button data-m="off">Off</button><button data-m="onion">Onion node</button><button data-m="all">All traffic</button></div></div>' +
       '<div id="dsk-nodekeys"></div>' +
       '<div class="row"><div><div style="font-weight:600">Key storage</div><div class="sub" id="dsk-key-sub">—</div></div><span id="dsk-key-st">—</span></div>' +
-      '<div class="row"><div><div style="font-weight:600">Version</div><div class="sub" id="dsk-eng-sub">Zephyr v2.3.0 wallet engine</div></div><span>Aeolus Wallet v1.0</span></div>' +
+      '<div class="row"><div><div style="font-weight:600">Version</div><div class="sub" id="dsk-eng-sub">Zephyr v2.3.0 wallet engine</div></div><span>Aeolus Wallet v1.1</span></div>' +
       '<div class="row" id="dsk-run-bg"><div><div style="font-weight:600">Keep running when closed</div><div class="sub">Closing the window hides Aeolus to the tray so it keeps syncing. Quit from the tray menu, with Ctrl+Q or below.</div></div>' +
       '<div class="seg"><button data-p="run_in_bg" data-v="0">Off</button><button data-p="run_in_bg" data-v="1">On</button></div></div>' +
       '<div class="row" id="dsk-lock-idle"><div><div style="font-weight:600">Auto-lock</div><div class="sub">Lock after this long without using the wallet. It also locks when your screen locks or the computer sleeps.</div></div>' +
@@ -620,7 +620,7 @@
       var i = k.lastIndexOf(':'), host = k.slice(0, i), port = Number(k.slice(i + 1)), it = p[k];
       var row = el('div', { class: 'row' }, '<div><div class="dsk-nk-t" style="font-weight:600"></div><div class="sub dsk-nk-s"></div>' +
         '<div class="sub dsk-nk-f" style="font-family:var(--mono);user-select:text;word-break:break-all"></div></div>' +
-        '<div style="display:flex;gap:8px"><button class="dsk-nk-ok"></button></div>');
+        '<div class="seg"><button class="on dsk-nk-ok"></button></div>');
       var d = [row.querySelector('.dsk-nk-t'), row.querySelector('.dsk-nk-s'), row.querySelector('.dsk-nk-f')];
       d[0].textContent = (it.changed ? 'Changed key: ' : 'Unknown key: ') + host + ':' + port;
       d[1].textContent = it.changed
@@ -740,7 +740,7 @@
     };
   }
 
-  var VER = 'v1.0';
+  var VER = 'v1.1';
   var IC = {
     copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     fp: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 11c0 3.5-1 6.5-3 9"/><path d="M8.5 5.5A7 7 0 0 1 19 11c0 2-.2 4-.8 5.8"/><path d="M5 9a7 7 0 0 1 1.3-2.5"/><path d="M5 13c0 1.6-.3 3-1 4.4"/><path d="M15 12c0 3-.6 5.6-1.8 7.8"/><path d="M9 12a3 3 0 0 1 6 0"/></svg>'
@@ -927,7 +927,7 @@
     var colA = el('div', { class: 'm-col' }), colB = el('div', { class: 'm-col' });
     colA.appendChild(grp('Security', [rows['Change PIN'], rows['Fingerprint Unlock'], dr[1], rows['View Seed Phrase']]));
     colA.appendChild(grp('Wallet', [rows['Copy Address'], rows['Address Book'], rows['Display Currency'], rows['Rescan Wallet'], resc, rows['History from Wallet Records']]));
-    colB.appendChild(grp('Privacy &amp; network', [dr[0], rows['Node / RPC'], rows['Auto-Sync Interval']]));
+    colB.appendChild(grp('Privacy &amp; network', [dr[0], $('dsk-nodekeys'), rows['Node / RPC'], rows['Auto-Sync Interval']]));
     colB.appendChild(grp('Background &amp; auto-lock', [rows['Background Sync'], rows['Payment Alerts'], $('dsk-run-bg'), $('dsk-lock-idle'), $('dsk-lock-hide'), $('dsk-quit-row')]));
     colB.appendChild(grp('About', [ver, rows['Email Debug Log'], rows['Delete Wallet']]));
     var wrap = el('div', { class: 'm-set', id: 'm-set' });
@@ -1088,7 +1088,6 @@
     settingsCard();
     try { patchPinFlows(); } catch (e) { console.warn('[desktop] passphrase mode unavailable:', e); }
     try { patchRecent(); } catch (e) {}
-    var bgn = $('bgsync-note'); if (bgn) bgn.textContent = 'Sending always needs your PIN.';
     try { lockWiring(); } catch (e) { console.warn('[desktop] lock wiring:', e); }
     bioOffer();
     passBoxes();

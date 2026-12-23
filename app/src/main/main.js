@@ -75,13 +75,14 @@ function setUp() {
     engine, gateway, tor, auth,
     vault,
     sealer,
+    page: secure,
     stores: [settings, authStore, pins, vault, secure],
     onWipe: () => wipeAll(),
     dataDir: platform.paths.data,
     emit: (e) => { if (win && !win.isDestroyed()) win.webContents.send('zw-event', e); },
     log,
   });
-  try { wallet.restoreHeld(secure); } catch (e) { log('restore after a PIN change: ' + e.message); }
+  try { wallet.restoreHeld(); } catch (e) { log('restore after a PIN change: ' + e.message); }
   ctx = { sget, platform, sealer, secure, settings, auth, tor, gateway, engine, wallet, torMode };
   if (keyringOk && torMode() === 'all') tor.start();
   platform.biometric.refresh().then(pushBio);
@@ -150,7 +151,7 @@ function showPaymentAlert(n) {
 }
 
 function showWindow() {
-  if (!win || win.isDestroyed()) { createWindow(); return; }
+  if (!started || quitting || !win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -240,7 +241,7 @@ const ZW_METHODS = {
   rescanWallet: (w, a) => ctx.alerts.during(() => w.rescanWallet(a)),
   closeWallet: (w) => w.closeWallet(),
   wipe: (w) => wipeAll(),
-  holdSecrets: async (w, a) => w.holdSecrets(ctx.secure, ['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
+  holdSecrets: async (w, a) => w.holdSecrets(['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
   unlock: async (w, a) => {
     const r = await w.unlock(a);
     if (r && r.reason === 'wiped') pushBio();
@@ -398,7 +399,7 @@ function copySensitive(arg) {
   const t = String((arg && typeof arg === 'object' ? arg.text : arg) || '');
   if (!t || t.length > 4096) return false;
   const ms = arg && arg.kind === 'seed' ? 30_000 : 60_000;
-  clipboard.writeText(t).catch((e) => log('copy failed: ' + e.message));
+  (async () => clipboard.writeText(t))().catch((e) => log('copy failed: ' + e.message));
   clearTimeout(sensitiveClips.get(t));
   sensitiveClips.set(t, setTimeout(() => clearSensitiveClipboard(t), ms));
   return true;
@@ -415,7 +416,7 @@ async function clearSensitiveClipboard(only) {
 }
 async function clearClipboardIf(match) {
   for (const b of [clipboard, clipboard.selection]) {
-    try { if (match(await b.readText())) b.clear(); } catch (_) {}
+    try { if (match(await b.readText())) await b.clear(); } catch (_) {}
   }
 }
 
@@ -553,7 +554,8 @@ function createWindow() {
     e.preventDefault();
     clipWatch(false); clearSensitiveClipboard();   // nothing sensitive stays on the clipboard behind a hidden window
     if (prefs().lockOnHide) ctx.autoLock.request('hidden');
-    win.hide();
+    // Hiding a full screen window leaves an empty black space behind.
+    if (win.isFullScreen()) { win.once('leave-full-screen', () => win.hide()); win.setFullScreen(false); } else win.hide();
     if (!hideHintShown && Notification.isSupported()) {
       hideHintShown = true;
       const n = new Notification({ title: 'Aeolus Wallet is still running', body: tray ? 'It keeps syncing in the background. Open or quit it from the tray icon.' : 'It keeps syncing in the background. Open it again from your app menu, or quit with Ctrl+Q.', icon: ICON, silent: true });
@@ -584,13 +586,14 @@ app.whenReady().then(async () => {
 });
 let screenLockWatch = null;
 
-app.on('second-instance', () => { if (win) showWindow(); });
+app.on('second-instance', showWindow);
 
-let shuttingDown = false;
+let shuttingDown = false, shutDown = false;
 app.on('before-quit', (e) => {
   quitting = true;
-  if (shuttingDown || !ctx) return;
-  e.preventDefault();
+  if (shutDown || !ctx) return;
+  e.preventDefault();   // also for a second Ctrl+Q, which would cut off the save
+  if (shuttingDown) return;
   shuttingDown = true;
   clipWatch(false);
   const clipCleared = clearSensitiveClipboard();
@@ -599,6 +602,6 @@ app.on('before-quit', (e) => {
   if (screenLockWatch) screenLockWatch.stop();
   if (tray) { tray.destroy(); tray = null; }
   ctx.alerts.flush();
-  Promise.allSettled([clipCleared, ctx.wallet.shutdown()]).then(() => { ctx.engine.stop(); ctx.tor.stop(); app.quit(); });
+  Promise.allSettled([clipCleared, ctx.wallet.shutdown()]).then(() => { shutDown = true; ctx.engine.stop(); ctx.tor.stop(); app.quit(); });
 });
 app.on('window-all-closed', () => { if (quitting || !prefs().runInBackground) app.quit(); });

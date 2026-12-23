@@ -1,4 +1,4 @@
-# Aeolus Wallet Desktop (Linux) BETA
+# Aeolus Wallet for Linux, BETA
 
 A non-custodial Zephyr wallet for Linux desktops. It is an Electron app around `aeolus-engine`, a
 small helper process built on the same Zephyr wallet engine as the Aeolus iOS app. It has PIN or

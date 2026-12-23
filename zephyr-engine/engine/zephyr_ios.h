@@ -43,9 +43,6 @@ void zios_set_log_level(int level);
  * primaryAddress, privateViewKey, privateSpendKey, restoreHeight, serverUri, ... */
 zios_wallet* zios_wallet_create(const char* config_json, char** err);
 
-/* Opens a wallet's files at path (path and path.keys). */
-zios_wallet* zios_wallet_open(const char* path, const char* password, int network_type, char** err);
-
 /* Opens a wallet from in-memory keys and cache data (as returned by zios_wallet_get_data). */
 zios_wallet* zios_wallet_open_data(const char* password, int network_type,
                                    const uint8_t* keys, size_t keys_len,
@@ -57,12 +54,9 @@ int zios_wallet_get_data(zios_wallet* w, const char* password,
                          uint8_t** keys, size_t* keys_len,
                          uint8_t** cache, size_t* cache_len, char** err);
 
-char* zios_wallet_primary_address(zios_wallet* w, char** err);
 char* zios_wallet_mnemonic(zios_wallet* w, char** err);
 
 int zios_wallet_close(zios_wallet* w, int save, char** err);
-
-
 
 /* Listener: callbacks arrive on the thread that runs zios_wallet_sync (or the core's own
  * threads). They must return quickly and must not call into the wallet. */
@@ -115,7 +109,8 @@ char* zios_wallet_relay_prepared(zios_wallet* w, char** err);
 void zios_wallet_discard_prepared(zios_wallet* w);
 
 /* Sets the restore height and rescans the chain from it with the stored keys (no seed needed);
- * also discards a prepared send. Needs a daemon. {"height":n} afterwards. */
+ * also discards a prepared send. {"height":n} afterwards. Fails without changing anything when no
+ * daemon is connected or it is still syncing. */
 char* zios_wallet_rescan(zios_wallet* w, uint64_t height, char** err);
 
 int zios_validate_address(const char* address, int network_type, char** reason);

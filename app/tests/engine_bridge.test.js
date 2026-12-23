@@ -267,7 +267,7 @@ etest('a crash exits at once without a core file, and the next call starts a fre
 etest('an oversized request line is skipped and the engine keeps serving', async () => {
   const e = new Engine(STUB);
   await e.start();
-  const big = '{"id":5,"m":"version","p":{"x":"' + 'A'.repeat(49 * 1024 * 1024) + '"}}\n';
+  const big = '{"id":5,"m":"version","p":{"x":"' + 'A'.repeat(65 * 1024 * 1024) + '"}}\n';
   e.proc.stdin.write(big);
   assert.deepStrictEqual(await within(e.call('version'), 20000, 'after oversized'), { version: 'stub-1' });
   e.stop();

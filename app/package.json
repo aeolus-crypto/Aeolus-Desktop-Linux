@@ -1,8 +1,8 @@
 {
   "name": "aeolus-wallet",
   "productName": "Aeolus Wallet",
-  "version": "1.0.0",
-  "description": "Aeolus Wallet v1.0: a non-custodial Zephyr wallet",
+  "version": "1.1.0",
+  "description": "Aeolus Wallet v1.1: a non-custodial Zephyr wallet",
   "main": "src/main/main.js",
   "license": "UNLICENSED",
   "private": true,
@@ -64,7 +64,7 @@
       "category": "Finance",
       "icon": "resources/icons",
       "executableName": "aeolus-wallet",
-      "synopsis": "Aeolus Wallet v1.0, a non-custodial Zephyr wallet",
+      "synopsis": "Aeolus Wallet v1.1, a non-custodial Zephyr wallet",
       "maintainer": "Aeolus <aeoluswallet@protonmail.com>",
       "desktop": {
         "entry": {
@@ -92,7 +92,7 @@
       "packageName": "aeolus-wallet"
     },
     "publish": null,
-    "artifactName": "Aeolus-Wallet-v1.0-beta-${arch}.${ext}"
+    "artifactName": "Aeolus-Wallet-v1.1-beta-${arch}.${ext}"
   },
   "overrides": {
     "tar": "8.1.10",

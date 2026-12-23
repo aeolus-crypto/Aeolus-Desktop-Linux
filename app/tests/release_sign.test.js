@@ -26,7 +26,7 @@ function setup() {
   fs.writeFileSync(path.join(keys, 'aeolus-release.asc'), execFileSync('gpg', ['--batch', '--armor', '--export', fpr], { env }));
   fs.writeFileSync(path.join(keys, 'aeolus-release.fpr'), fpr + '\n');
   const dist = path.join(t, 'dist'); fs.mkdirSync(dist);
-  fs.writeFileSync(path.join(dist, 'Aeolus-Desktop-v1.0.1-x86_64.AppImage'), 'appimage bytes');
+  fs.writeFileSync(path.join(dist, 'Aeolus-Wallet-v1.0.1-x86_64.AppImage'), 'appimage bytes');
   fs.writeFileSync(path.join(dist, 'aeolus-wallet_1.0.1_amd64.deb'), 'deb bytes');
   return { t, env, fpr, keys, dist, newKey };
 }
@@ -50,7 +50,7 @@ test('tampered AppImage or SHA256SUMS fails verification', { skip }, () => {
   const s = setup();
   assert.strictEqual(sign(s).status, 0);
   const tamper = (f, fn) => { const p = path.join(s.dist, f); const o = fs.readFileSync(p); fn(p); const r = verify(s); fs.writeFileSync(p, o); return r; };
-  assert.notStrictEqual(tamper('Aeolus-Desktop-v1.0.1-x86_64.AppImage', (p) => fs.appendFileSync(p, 'x')).status, 0);
+  assert.notStrictEqual(tamper('Aeolus-Wallet-v1.0.1-x86_64.AppImage', (p) => fs.appendFileSync(p, 'x')).status, 0);
   assert.notStrictEqual(tamper('SHA256SUMS', (p) => fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/^./, (c) => (c === '0' ? '1' : '0')))).status, 0);
   assert.notStrictEqual(tamper('SHA256SUMS.asc', (p) => fs.unlinkSync(p)).status, 0);
   assert.strictEqual(verify(s).status, 0);
