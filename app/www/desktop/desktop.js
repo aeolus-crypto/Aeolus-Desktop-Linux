@@ -538,6 +538,7 @@
     set('dsk-key-sub', 'Required. Your wallet keys are sealed by your desktop keyring (GNOME Keyring or KWallet).');
     var ks = $('dsk-key-st'); if (ks) { ks.textContent = i.keyring === 'keyring' ? 'Protected' : 'Missing'; ks.className = i.keyring === 'keyring' ? 'ok' : 'bad'; }
     keyringGate(i.keyring);
+    keyLostGate(i.keyring === 'keyring' && !!i.keyLost);
     torChip(i.torMode);
     bgPrefs(i);
     nodeKeys();
@@ -710,6 +711,26 @@
   }
   function maybeOfferBio() {
     try { if (bioAvailable() && !bioEnabled()) $('dsk-bio-offer').classList.add('on'); } catch (e) {}
+  }
+
+  // Without this, a lost key leaves only the lock screen, where no PIN works and nothing can be deleted.
+  function keyLostGate(on) {
+    var g = $('dsk-keylost');
+    if (!on) { if (g) g.remove(); return; }
+    if (g) return;
+    g = el('div', { id: 'dsk-keylost', class: 'dsk-gate on' }, '<div class="b"><h2>Your keyring can\u2019t open this wallet</h2>' +
+      '<p>The keyring on this computer no longer has the key that protects your wallet. This happens after a keyring reset, a move to another computer or a change of desktop, for example from GNOME to KDE.</p>' +
+      '<p>If you can go back to the old keyring or desktop, quit and do that first. Otherwise delete this copy and import your 25-word seed phrase. Your funds are safe only if you have those words.</p>' +
+      '<button id="dsk-keylost-q">Quit Aeolus Wallet</button> <button id="dsk-keylost-del">Delete this copy</button></div>');
+    document.body.appendChild(g);
+    $('dsk-keylost-q').addEventListener('click', function () { (D.quit || D.close)(); });
+    var armed = false;
+    $('dsk-keylost-del').addEventListener('click', async function () {
+      if (!armed) { armed = true; this.textContent = 'I have my 25 words. Delete it'; return; }
+      this.disabled = true;
+      await doWipe();
+      refreshDesktop();
+    });
   }
 
   function seedPage() {
