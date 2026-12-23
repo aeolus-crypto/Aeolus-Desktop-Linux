@@ -11,7 +11,7 @@ const { Sealer, SealedStore } = require('../core/sealed');
 const { NativeAuth } = require('../core/auth');
 const { Tor } = require('../core/tor');
 const { Gateway } = require('../core/gateway');
-const { proxyPlan } = require('../core/netpolicy');
+const { proxyPlan, torModeReader } = require('../core/netpolicy');
 const { Engine } = require('./engine');
 const { WalletPlugin } = require('./wallet');
 const { BackgroundSync, PaymentAlerts, AutoLock } = require('./background');
@@ -60,8 +60,9 @@ function setUp() {
   const auth = new NativeAuth(authStore, biometricOn);
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
   // Default 'off': Tor only runs when the user turns it on in Settings.
-  try { if (sget('tor_default_v2') !== true) { settings.set('tor_mode', 'off'); settings.set('tor_default_v2', true); } } catch (_) {}
-  const torMode = () => { const m = sget('tor_mode'); return m === 'onion' || m === 'all' ? m : 'off'; };
+  // settings.get and not sget: a file that can't be read for a moment must not count as "no choice made" and reset it.
+  try { if (settings.get('tor_default_v2') !== true) settings.update({ tor_mode: 'off', tor_default_v2: true }); } catch (e) { log('settings: ' + e.message); }
+  const torMode = torModeReader(settings);
   const pins = new SealedStore(sealer, 'pins');
   const vault = new SealedStore(sealer, 'vault');
   const secure = new SealedStore(sealer, 'web');
@@ -334,12 +335,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'clipCheck': return { swapped: privacy.clipSwapped(clipHist, String(arg || '')) };
     case 'captureCheck': return { apps: captureApps() };
     case 'clearWalletCache': await ctx.wallet.clearCache(); return true;
-    case 'emailDebugLog': {
-      const text = privacy.redact(String(arg || '').slice(-200_000));   // no addresses, txids, amounts or keys in mail
-      shell.openExternal('mailto:aeoluswallet@protonmail.com?subject=' + encodeURIComponent('Aeolus Wallet debug log') +
-        '&body=' + encodeURIComponent(text.slice(-1800)));
-      return true;
-    }
+    case 'emailDebugLog': return emailDebugLog(arg);
     case 'desktopInfo': return {
       platform: process.platform, version: app.getVersion(), engine: ctx.engine.version, keyring: ctx.platform.secureBackend(),
       torMode: ctx.torMode(), torBinary: !!ctx.platform.torBinary(), bgSync: ctx.sget('bg_sync') !== false,
@@ -365,12 +361,15 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'quit': quitApp(); return true;
     case 'setTorMode': {
       const m = arg === 'all' || arg === 'off' ? arg : 'onion';
-      ctx.settings.set('tor_mode', m);
+      ctx.torMode.chosen(m);
+      let unsaved = null;
+      try { ctx.settings.set('tor_mode', m); } catch (err) { unsaved = err; log('Tor choice not saved: ' + err.message); }
       ctx.gateway.reset();
       if (m === 'all') ctx.tor.start();
       if (m === 'off') ctx.tor.stop();
       await applyProxy();
-      if (ctx.wallet.open && ctx.wallet.nodeUrl) { try { await ctx.wallet.setDaemon({ url: ctx.wallet.nodeUrl }); } catch (_) {} }
+      repointWallet();
+      if (unsaved) throw new Error('The Tor choice could not be saved. It is only active until you quit.');
       return m;
     }
     case 'nodeSecurity': return ctx.gateway.info();
@@ -379,7 +378,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
       const a = arg && typeof arg === 'object' ? arg : {};
       const r = ctx.gateway.trustKey(String(a.host || ''), Number(a.port), String(a.spki || ''));
       ctx.gateway.reset();
-      if (ctx.wallet.open && ctx.wallet.nodeUrl) { try { await ctx.wallet.setDaemon({ url: ctx.wallet.nodeUrl }); } catch (_) {} }
+      repointWallet();
       return r;
     }
     case 'forgetNodeKey': {
@@ -393,6 +392,26 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     default: throw new Error('bad command');
   }
 });
+
+// Not awaited: wallet calls queue behind a running sync, which can take hours.
+function repointWallet() {
+  const w = ctx.wallet;
+  if (w.open && w.nodeUrl) w.setDaemon({}).catch((e) => log('node change: ' + e.message));
+}
+
+// A mail link holds about 2,000 characters (Windows refuses longer ones), so the log goes on the clipboard.
+async function emailDebugLog(arg) {
+  const text = privacy.redact(String(arg || '').slice(0, 1_000_000));   // no addresses, txids, amounts or keys in mail
+  const r = { copied: false, opened: false };
+  try { await clipboard.writeText(text); r.copied = true; } catch (e) { log('copy failed: ' + e.message); }
+  if (!r.copied) return r;
+  const body = 'The debug log is on your clipboard. Paste it here with ' + (process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + '+V, then send this email.\n\n';
+  try {
+    await shell.openExternal('mailto:aeoluswallet@protonmail.com?subject=' + encodeURIComponent('Aeolus Wallet debug log') + '&body=' + encodeURIComponent(body));
+    r.opened = true;
+  } catch (e) { log('mail app: ' + e.message); }
+  return r;
+}
 
 const sensitiveClips = new Map();
 function copySensitive(arg) {

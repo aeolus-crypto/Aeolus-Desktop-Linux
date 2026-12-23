@@ -1,12 +1,6 @@
 'use strict';
-// Linux platform layer.
-//  - seal/unseal: Electron safeStorage, i.e. the desktop's keyring (GNOME Keyring / libsecret or
-//    KWallet). The app's master key is only ever stored sealed by it.
-//  - biometric: fingerprint through fprintd (the standard Linux fingerprint service), the same
-//    service the login screen and sudo use. The finger never leaves fprintd; we only get
-//    "verify-match". Linux has no hardware key bound to a fingerprint, so a match arms a one-time,
-//    short-lived grant inside the app (as the iOS Face ID grant does), never a stored key.
-//  - paths: tor binary (bundled, else the system's), helper programs.
+// The app's master key is only ever stored sealed by the desktop's keyring.
+// Linux has no hardware key bound to a fingerprint, so an fprintd match only arms a short, one-time grant.
 
 const fs = require('fs');
 const os = require('os');

@@ -39,8 +39,15 @@ if [ "${1:-}" != "--inside" ]; then
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
   fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
   # pinned zephyr + zephyr-cpp (by commit) with the security backports
-  [ -d "$ROOT/zephyr-engine/work/zephyr/.git" ] || ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
-  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
+  Z="$ROOT/zephyr-engine"
+  KEY="$(cd "$Z" && find patches scripts pins.env -type f -print0 | sort -z | xargs -0 cat | sha256sum)"
+  if [ "$(cat "$Z/work/ready" 2>/dev/null)" != "$KEY" ]; then
+    rm -f "$Z/work/ready"
+    ZIOS_BACKPORTS=1 "$Z/scripts/setup_tree.sh"
+    echo "$KEY" > "$Z/work/ready"
+  fi
+  # A downloaded source archive has no .git; its files carry the commit time.
+  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || stat -c %Y "$ROOT/README.md")}"
   # The snapshot server only answers over https, and the bare image has no CA certificates of its own.
   CA="${BUILD_CA_BUNDLE:-}"
   for F in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do

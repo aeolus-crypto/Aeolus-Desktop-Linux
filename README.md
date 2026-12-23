@@ -14,7 +14,7 @@ allowlist with TLS, and optional Tor.
 
 ## Build
 
-Release build, from a clean checkout. It needs internet access, git, curl, python3, Node.js 22.12 or newer
+Release build, from a clean checkout or the downloaded source code. It needs internet access, git, curl, python3, Node.js 22.12 or newer
 with npm, and Docker that your user can run (`sudo usermod -aG docker $USER`, then sign in again):
 
 ```sh
