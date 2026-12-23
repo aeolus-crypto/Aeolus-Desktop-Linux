@@ -1,0 +1,54 @@
+name: Publish release
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Read the version and check it isn't published yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(node -p "require('./app/package.json').version.replace(/\.0$/, '')")"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          TAGS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "v$V" <<< "$TAGS"; then echo "::error::v$V is already published"; exit 1; fi
+
+      - name: Build and test
+        run: linux/build_release.sh
+
+      - name: Collect the files, checksums and notes
+        run: |
+          NAME="Aeolus-Wallet-v$VERSION-beta"
+          mkdir out
+          cp "app/dist/$NAME-x86_64.AppImage" "app/dist/$NAME-amd64.deb" out/
+          git archive --format=tar --prefix="aeolus-wallet-linux-v$VERSION-beta/" HEAD | gzip -n9 > "out/$NAME-source.tar.gz"
+          (cd out && sha256sum "$NAME-x86_64.AppImage" "$NAME-amd64.deb" "$NAME-source.tar.gz" > SHA256SUMS-Linux.txt)
+          sed -e '/^@SHA256SUMS@$/{r out/SHA256SUMS-Linux.txt' -e 'd}' linux/release-notes.md > notes.md
+          TIP="$(grep -oE 'ZEPHYR[0-9][0-9A-Za-z]{90,}' app/www/desktop/desktop.js | sort -u)"
+          grep -qxF "$TIP" notes.md || { echo "::error::the donation address in the notes is not the one in the app"; exit 1; }
+          cat notes.md
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aeolus Wallet for Linux v$VERSION Beta" --notes-file notes.md
