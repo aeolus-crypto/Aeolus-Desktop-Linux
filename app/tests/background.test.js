@@ -180,6 +180,7 @@ test('Linux screen-lock signals are recognised', () => {
   assert.ok(isLockLine("/org/freedesktop/login1/session/_32: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.login1.Session', {'LockedHint': <true>}, @as [])"));
   assert.ok(isLockLine('/org/gnome/ScreenSaver: org.gnome.ScreenSaver.ActiveChanged (true,)'));
   assert.ok(isLockLine('/org/freedesktop/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (true,)'));
+  assert.ok(isLockLine('/org/cinnamon/ScreenSaver: org.cinnamon.ScreenSaver.ActiveChanged (true,)'));
   assert.ok(!isLockLine('/org/gnome/ScreenSaver: org.gnome.ScreenSaver.ActiveChanged (false,)'));
   assert.ok(!isLockLine("{'LockedHint': <false>}"));
 });

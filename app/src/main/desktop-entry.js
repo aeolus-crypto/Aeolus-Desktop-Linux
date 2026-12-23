@@ -8,6 +8,8 @@ const os = require('os');
 const path = require('path');
 
 const ID = 'aeolus-wallet';
+// Not the .deb's entry name: a user entry with that name would hide it, also after the AppImage is gone.
+const ENTRY = ID + '-appimage.desktop';
 const NAME = 'Aeolus Wallet';
 const COMMENT = 'Non-custodial solution';
 
@@ -27,9 +29,11 @@ function install(iconSrc) {
 
     const appsDir = path.join(data, 'applications');
     fs.mkdirSync(appsDir, { recursive: true });
+    const old = path.join(appsDir, ID + '.desktop');   // written by v1.0
+    try { if (/^Exec=.*\.AppImage/im.test(fs.readFileSync(old, 'utf8'))) fs.rmSync(old); } catch {}
     let other = false;
     for (const f of fs.readdirSync(appsDir)) {
-      if (!f.endsWith('.desktop') || f === ID + '.desktop') continue;
+      if (!f.endsWith('.desktop') || f === ENTRY) continue;
       const p = path.join(appsDir, f);
       let t; try { t = fs.readFileSync(p, 'utf8'); } catch { continue; }
       if (!/aeolus/i.test(f + t) || !/^Exec=.*\.AppImage/im.test(t)) continue;
@@ -44,7 +48,7 @@ function install(iconSrc) {
       'Exec=' + quoteExec(appimage) + ' %U', 'Icon=' + icon, 'Terminal=false',
       'Categories=Finance;', 'StartupWMClass=Aeolus Wallet', '',
     ].join('\n');
-    const p = path.join(appsDir, ID + '.desktop');
+    const p = path.join(appsDir, ENTRY);
     let cur = ''; try { cur = fs.readFileSync(p, 'utf8'); } catch {}
     if (cur !== entry) fs.writeFileSync(p, entry, { mode: 0o644 });
   } catch (_) { }

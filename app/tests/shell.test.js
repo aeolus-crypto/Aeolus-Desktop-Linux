@@ -22,7 +22,7 @@ function loadMain({ isPackaged, argv }) {
   const app = {
     isPackaged, setName() {}, requestSingleInstanceLock: () => true, quit() {},
     exit: (c) => calls.exit.push(c), enableSandbox: () => { calls.sandbox++; },
-    commandLine: { hasSwitch: (s) => argv.some((a) => a === '--' + s || a.startsWith('--' + s + '=')) },
+    commandLine: { appendSwitch() {}, hasSwitch: (s) => argv.some((a) => a === '--' + s || a.startsWith('--' + s + '=')) },
     whenReady: () => new Promise(() => {}), on: (ev, fn) => { calls.handlers[ev] = fn; }, getPath: () => '/tmp',
   };
   const fake = {

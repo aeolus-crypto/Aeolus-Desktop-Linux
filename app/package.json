@@ -77,6 +77,7 @@
     "deb": {
       "depends": [
         "libsecret-1-0",
+        "libglib2.0-bin",
         "libgtk-3-0",
         "libnss3",
         "libgbm1",
