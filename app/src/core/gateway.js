@@ -268,4 +268,4 @@ class Gateway {
   }
 }
 
-module.exports = { Gateway, LIMITS };
+module.exports = { Gateway };
