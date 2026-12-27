@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Checks a built aeolus-engine (or any ELF) for the hardening the release needs. Exit 1 if a
-# required property is missing. Uses readelf only (binutils).
-# Usage: engine/check_hardening.sh path/to/aeolus-engine
 set -uo pipefail
 B="${1:?usage: $0 binary}"
 [ -f "$B" ] || { echo "no such file: $B" >&2; exit 2; }

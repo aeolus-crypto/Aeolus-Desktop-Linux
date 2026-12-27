@@ -1,6 +1,4 @@
 'use strict';
-// Release signing (linux/sign_release.sh, linux/verify_release.sh) with throwaway keys: a signed release
-// verifies with only the public keys, and any tampered file, checksum list or foreign key fails.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -62,6 +60,5 @@ test('a signature by any other GPG key is refused, and signing with it is refuse
   assert.notStrictEqual(sign(s, { GPG_KEY: other }).status, 0);
   assert.strictEqual(sign(s).status, 0);
   execFileSync('gpg', ['--batch', '--yes', '--armor', '--detach-sign', '--local-user', other + '!', '-o', path.join(s.dist, 'SHA256SUMS.asc'), path.join(s.dist, 'SHA256SUMS')], { env: s.env });
-  // the verifier imports only the published key, so the foreign signature can't be checked: fail
   assert.notStrictEqual(verify(s).status, 0);
 });

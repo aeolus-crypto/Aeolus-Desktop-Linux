@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Signs a release on the machine that holds the private key. Run after `npm run dist:linux`.
-#
-#   GPG_KEY=<fingerprint> linux/sign_release.sh <dist-dir>
-#
-# GPG_KEY must match linux/keys/aeolus-release.fpr. Writes SHA256SUMS and SHA256SUMS.asc into <dist-dir>,
-# then checks them with linux/verify_release.sh using only the public key.
+# GPG_KEY=<fingerprint> linux/sign_release.sh <dist-dir>
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIST="${1:?dist dir}"

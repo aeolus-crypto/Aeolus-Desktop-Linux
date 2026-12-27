@@ -23,7 +23,6 @@
   window.copySeed = function () {
     var s = (typeof curWallet !== "undefined" && curWallet && curWallet.mnemonic) || (W.wallet && W.wallet.mnemonic);
     if (!s) { note('No seed'); return; }
-    // Clipboard managers keep a history: ask twice.
     if (Date.now() - _seedCopyArmed > 6000) {
       _seedCopyArmed = Date.now();
       note('Writing the words on paper is safer: clipboard managers can keep a copy. Click Copy again to copy anyway.', 6000);
@@ -66,11 +65,11 @@
   wrap('goCreate', function (orig, a) { newSeed = true; verified = false; return orig.apply(this, a); });
   wrap('doImportSeed', async function (orig, a) {
     newSeed = false;
-    var old = $('seed-display'); if (old) old.textContent = '';   // never show another wallet's words
+    var old = $('seed-display'); if (old) old.textContent = '';
     var r = await orig.apply(this, a);
     call(function () { D.clearSeedClipboard && D.clearSeedClipboard(); });
     var st = $('imp-seed-status');
-    if (st && !st.textContent) {   // imported (a failure leaves its message there): don't leave the words on the page
+    if (st && !st.textContent) {
       var ta = $('imp-seed'); if (ta) ta.value = '';
       document.querySelectorAll('#page-import-seed input.stxt').forEach(function (x) { x.value = ''; });
     }
@@ -100,7 +99,7 @@
   document.addEventListener('click', async function (e) {
     var h = e.target && e.target.closest && e.target.closest('#ds-hide');
     var pg = $('page-create');
-    if (!h || !pg || !pg.classList.contains('ds-hidden')) return;   // only when about to show
+    if (!h || !pg || !pg.classList.contains('ds-hidden')) return;
     if (Date.now() - showArmed < 8000) { showArmed = 0; return; }
     e.stopImmediatePropagation(); e.preventDefault();
     var apps = await captureWarning();

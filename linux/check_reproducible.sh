@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Builds the current commit twice in two fresh clones and compares the results byte for byte.
-#   linux/check_reproducible.sh [workdir]
-# Prints the differing files (diffoscope, if installed, explains why). Exit 0 only if everything matches.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 W="${1:-$(mktemp -d)}"
 REV="$(git -C "$ROOT" rev-parse HEAD)"
 for n in a b; do
   rm -rf "$W/$n"; git clone -q "$ROOT" "$W/$n"; git -C "$W/$n" checkout -q "$REV"
-  # share the downloaded, hash-checked sources; everything else is built from scratch
   mkdir -p "$W/$n/linux/work"; [ -d "$ROOT/linux/work/sources" ] && cp -a "$ROOT/linux/work/sources" "$W/$n/linux/work/"
   [ -d "$ROOT/zephyr-engine/work" ] && cp -a "$ROOT/zephyr-engine/work" "$W/$n/zephyr-engine/" && rm -rf "$W/$n/zephyr-engine/work/build"
   "$W/$n/linux/build_release.sh" > "$W/$n.log" 2>&1 || { echo "build $n failed, see $W/$n.log" >&2; exit 1; }

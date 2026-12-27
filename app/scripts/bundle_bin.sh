@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Puts aeolus-engine and tor, with the shared libraries they need beyond the base system, into
-# resources/bin (+ resources/bin/lib, rpath $ORIGIN/lib), so the AppImage runs on any recent
-# x86_64 distribution without extra packages. glibc, libstdc++, libgcc, libudev and libsystemd
-# stay the system's.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=resources/bin; LIB=$BIN/lib

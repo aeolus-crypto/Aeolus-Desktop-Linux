@@ -1,6 +1,4 @@
 'use strict';
-// The app's master key is only ever stored sealed by the desktop's keyring.
-// Linux has no hardware key bound to a fingerprint, so an fprintd match only arms a short, one-time grant.
 
 const fs = require('fs');
 const os = require('os');
@@ -21,7 +19,7 @@ function which(cmd) {
 function create({ app, safeStorage, resourcesBin }) {
   const user = os.userInfo().username;
   let fpAvailable = false;
-  let current = null;   // running fprintd-verify
+  let current = null;
 
   const platform = {
     name: 'linux',
@@ -46,7 +44,7 @@ function create({ app, safeStorage, resourcesBin }) {
     },
 
     seal(buf) {
-      // A real keyring is required: never Chromium's fixed-key "basic_text" fallback.
+      // never the basic_text fallback
       if (platform.secureBackend() !== 'keyring') throw new Error('A system keyring is required (GNOME Keyring or KWallet)');
       return safeStorage.encryptString(Buffer.from(buf).toString('base64'));
     },

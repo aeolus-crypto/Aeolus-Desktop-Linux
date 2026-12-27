@@ -1,6 +1,4 @@
 'use strict';
-// The gateway's ports have no login of their own, so each connection must come from the app or the engine.
-// Anything else (another program, a web page hitting 127.0.0.1) is refused.
 
 const fs = require('fs');
 
@@ -42,8 +40,6 @@ async function peerAllowed(sock, pids, { platform = process.platform, readTable 
   if (!inode) return false;
   let unreadable = false;
   for (const pid of list) { const r = await pidHasSocket(pid, inode); if (r === true) return true; if (r === 'unreadable') unreadable = true; }
-  // The wallet engine marks itself non-dumpable, so its /proc/<pid>/fd can't be read by us.
-  // Then accept the client only if its socket belongs to our own user.
   if (unreadable && typeof process.getuid === 'function') {
     const want = LOOPBACK_HEX + ':' + hexPort(sock.remotePort), peer = LOOPBACK_HEX + ':' + hexPort(sock.localPort);
     for (const line of String(table).split('\n')) {

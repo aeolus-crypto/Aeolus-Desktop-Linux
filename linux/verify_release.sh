@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# Verifies a downloaded Aeolus release with only the published public keys.
-#
-#   linux/verify_release.sh <dir-with-downloads> [keys-dir]
-#
-# keys-dir (default linux/keys) holds aeolus-release.asc (GPG public key), aeolus-release.fpr (its
-# fingerprint). Checks that SHA256SUMS.asc is a good signature by exactly that fingerprint and that every
-# file listed in SHA256SUMS that is present matches. Exits non-zero on any failure.
-#
-# For users without this repo, the same check by hand:
-#   gpg --import aeolus-release.asc
-#   gpg --verify SHA256SUMS.asc SHA256SUMS      # "Good signature", fingerprint as published
-#   sha256sum -c --ignore-missing SHA256SUMS    # "Aeolus-Wallet-...AppImage: OK"
+# linux/verify_release.sh <dir-with-downloads> [keys-dir]
 set -euo pipefail
 DIR="${1:?dir}"; KEYS="${2:-$(cd "$(dirname "$0")" && pwd)/keys}"
 KEYS="$(cd "$KEYS" && pwd)"
@@ -20,7 +9,7 @@ EXPECT="$(tr -d ' \n' < "$KEYS/aeolus-release.fpr" | tr a-f A-F)"
 [ -f SHA256SUMS ] && [ -f SHA256SUMS.asc ] || { echo "FAIL: SHA256SUMS or SHA256SUMS.asc missing" >&2; exit 1; }
 G="$(mktemp -d)"; trap 'rm -rf "$G"' EXIT
 gpg --homedir "$G" --batch --quiet --import "$KEYS/aeolus-release.asc" 2>/dev/null
-# VALIDSIG <signing-subkey-fpr> ... <primary-fpr>: accept only the published key
+# accept only the published key
 ST="$(gpg --homedir "$G" --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS 2>/dev/null || true)"
 echo "$ST" | grep -q '^\[GNUPG:\] GOODSIG ' || { echo "FAIL: SHA256SUMS.asc is not a good signature" >&2; exit 1; }
 PRIMARY="$(echo "$ST" | awk '$2=="VALIDSIG"{print $NF}' | tr a-f A-F)"

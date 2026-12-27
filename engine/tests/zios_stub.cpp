@@ -1,5 +1,3 @@
-// Test double for zephyr_ios.h: lets the engine's protocol layer (aeolus_engine_main.cpp) and its
-// process hardening be built and tested without the Zephyr core. Never shipped.
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -49,7 +47,6 @@ std::string b(bool v) { return v ? "true" : "false"; }
 extern "C" {
 
 char* zios_selftest(int) {
-  // Probes what the sandbox allows, from the keys thread (so seccomp's TSYNC/inheritance is covered).
   errno = 0;
   char* argv[] = {(char*)"/bin/true", nullptr};
   int ex = execve("/bin/true", argv, environ);
@@ -76,7 +73,6 @@ char* zios_selftest(int) {
                   ",\"coreHard\":" + std::to_string((long long)rl.rlim_max) + "}}";
   return dup(r);
 }
-char* zios_diag_keys(void) { return dup("{}"); }
 const char* zios_version(void) { return "stub-1"; }
 void zios_free(char* s) {
   if (!s) return;
@@ -97,10 +93,6 @@ zios_wallet* zios_wallet_create(const char* cfg, char** err) {
   w->cfg = cfg;
   return w;
 }
-zios_wallet* zios_wallet_open(const char*, const char*, int, char** err) {
-  if (err) *err = dup("not in stub");
-  return nullptr;
-}
 zios_wallet* zios_wallet_open_data(const char* pw, int, const uint8_t* k, size_t kl, const uint8_t* c, size_t cl, char**) {
   auto* w = new zios_wallet;
   w->pw = pw;
@@ -118,7 +110,6 @@ int zios_wallet_get_data(zios_wallet* w, const char* pw, uint8_t** k, size_t* kl
   std::memcpy(*c, w->cache.data(), *cl);
   return 0;
 }
-char* zios_wallet_primary_address(zios_wallet*, char**) { return dup("ZEPHYRstubaddress"); }
 char* zios_wallet_mnemonic(zios_wallet*, char**) { return dup("abandon \"quoted\" words\\ stub"); }
 int zios_wallet_close(zios_wallet* w, int, char**) { delete w; return 0; }
 int zios_wallet_set_listener(zios_wallet* w, const zios_listener* l, char**) {
@@ -132,7 +123,7 @@ int zios_wallet_set_daemon(zios_wallet* w, const char* uri, const char*, const c
 char* zios_wallet_sync(zios_wallet* w, char**) {
   if (w->l.on_progress) {
     w->l.on_progress(w->l.ctx, 10, 0, 20, 0.5);
-    w->l.on_progress(w->l.ctx, 10, 0, 20, 0.0 / 0.0);   // NaN must not reach the shell as NaN
+    w->l.on_progress(w->l.ctx, 10, 0, 20, 0.0 / 0.0);
   }
   if (w->l.on_output) w->l.on_output(w->l.ctx, 0, -1, "ab\"cd");
   return dup("{\"fetched\":1,\"receivedMoney\":false,\"height\":20}");
@@ -173,9 +164,4 @@ int zios_validate_address(const char* a, int, char** reason) {
   if (reason) *reason = dup("stub: invalid (" + std::to_string(std::strlen(a)) + " bytes)");
   return 0;
 }
-
-int zios_tor_start(const char*, char**) { return -1; }
-int zios_tor_bootstrap(void) { return -1; }
-int zios_tor_socks_port(void) { return 0; }
-int zios_tor_state(int*) { return 0; }
 }

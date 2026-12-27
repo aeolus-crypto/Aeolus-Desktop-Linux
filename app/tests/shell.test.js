@@ -84,7 +84,6 @@ test('app:// addresses only reach files inside the page folder', () => {
   }
   assert.strictEqual(pageFile(www, 'app://other/index.html'), null);
   assert.strictEqual(pageFile(www, 'not a url'), null);
-  // anything else that is served still lands inside www, also after the URL is parsed again
   for (const a of ['../../secret', '%2e%2e/%2e%2e/secret', 'a%2F..%2F..%2F..%2Fsecret', '%252e%252e%252fsecret', '..%255Csecret', '%2F%2Fhost/share', 'a%23b', 'a%3Fb']) {
     const f = pageFile(www, 'app://aeolus/' + a);
     if (f !== null) assert.ok(fileURLToPath(new URL(f).href).startsWith(www + path.sep), a + ' -> ' + f);

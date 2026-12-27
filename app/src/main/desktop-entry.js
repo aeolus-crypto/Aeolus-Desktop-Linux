@@ -1,19 +1,13 @@
 'use strict';
-// AppImage menu entry. Launchers (AppImageLauncher, "add to menu") often point the menu's
-// Icon= at the AppImage's temporary mount, which is gone after a reboot, so the menu shows
-// a gear. On each start from an AppImage we copy the icon to ~/.local/share/icons and
-// make sure a menu entry with that stable path exists. Never throws.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ID = 'aeolus-wallet';
-// Not the .deb's entry name: a user entry with that name would hide it, also after the AppImage is gone.
 const ENTRY = ID + '-appimage.desktop';
 const NAME = 'Aeolus Wallet';
 const COMMENT = 'Non-custodial solution';
 
-// Exec= values are unescaped twice: once as a string, once as a quoted argument. A literal % is doubled.
 function quoteExec(s) { return '"' + s.replace(/(["\\`$])/g, '\\$1').replace(/\\/g, '\\\\').replace(/%/g, '%%') + '"'; }
 
 function install(iconSrc) {
@@ -29,7 +23,7 @@ function install(iconSrc) {
 
     const appsDir = path.join(data, 'applications');
     fs.mkdirSync(appsDir, { recursive: true });
-    const old = path.join(appsDir, ID + '.desktop');   // written by v1.0
+    const old = path.join(appsDir, ID + '.desktop');
     try { if (/^Exec=.*\.AppImage/im.test(fs.readFileSync(old, 'utf8'))) fs.rmSync(old); } catch {}
     let other = false;
     for (const f of fs.readdirSync(appsDir)) {

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Builds zephyr's wallet libraries natively for a desktop host,
-# against the system's (or a prefix's) Boost/OpenSSL/libsodium/unbound/zeromq.
-# Usage: scripts/build_zephyr_desktop.sh [build-dir]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 Z="$ROOT/work/zephyr"

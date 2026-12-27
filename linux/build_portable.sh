@@ -1,23 +1,14 @@
 #!/usr/bin/env bash
-# Builds aeolus-engine and tor in a pinned Ubuntu 22.04 container (glibc 2.35), so the Linux packages run
-# on Ubuntu 22.04+, Linux Mint 21+, Debian 12+, Fedora 36+ and other distributions of that age or newer.
-#
-# Reproducible: pinned image digest, apt from the Ubuntu snapshot in deps.env, SOURCE_DATE_EPOCH from
-# the commit, build paths mapped out of the binaries. linux/check_reproducible.sh builds twice and compares.
-#
-# Run on the host:  linux/build_portable.sh   (needs docker and git)
-#   BUILD_CA_BUNDLE=/path/ca.crt   CA certificates to use instead of this computer's own (mounted, used by apt/curl/git)
-# Output: app/resources/bin/{aeolus-engine,tor,lib/}, plus app/resources/bin/BUILDINFO
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/linux/deps.env"
-WORK="$ROOT/linux/work"            # git-ignored
+WORK="$ROOT/linux/work"
 SRC="$WORK/sources"
 
 if [ "${1:-}" != "--inside" ]; then
   case "$UNBOUND_SHA256" in @*) echo "linux/deps.env: unbound pin not filled in" >&2; exit 1;; esac
   mkdir -p "$SRC"
-  fetch() {  # <file> <sha256> <urls>
+  fetch() {
     local FILE="$1" SHA="$2" URLS="$3" U
     if [ -f "$SRC/$FILE" ] && echo "$SHA  $SRC/$FILE" | sha256sum -c --quiet - 2>/dev/null; then return 0; fi
     rm -f "$SRC/$FILE"
@@ -38,7 +29,6 @@ if [ "${1:-}" != "--inside" ]; then
   fetch "$LIBEVENT_FILE" "$LIBEVENT_SHA256" "$LIBEVENT_URLS"
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
   fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
-  # pinned zephyr + zephyr-cpp (by commit) with the security backports
   Z="$ROOT/zephyr-engine"
   KEY="$(cd "$Z" && find patches scripts pins.env -type f -print0 | sort -z | xargs -0 cat | sha256sum)"
   if [ "$(cat "$Z/work/ready" 2>/dev/null)" != "$KEY" ]; then
@@ -46,9 +36,7 @@ if [ "${1:-}" != "--inside" ]; then
     ZIOS_BACKPORTS=1 "$Z/scripts/setup_tree.sh"
     echo "$KEY" > "$Z/work/ready"
   fi
-  # A downloaded source archive has no .git; its files carry the commit time.
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || stat -c %Y "$ROOT/README.md")}"
-  # The snapshot server only answers over https, and the bare image has no CA certificates of its own.
   CA="${BUILD_CA_BUNDLE:-}"
   for F in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do
     [ -n "$CA" ] || [ ! -f "$F" ] || CA="$F"
@@ -61,7 +49,6 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C TZ=UTC
 SRC=/src/linux/work/sources
-# apt from the dated snapshot: the same package versions on every build. apt checks the archive signature.
 BUILD_CA=/etc/aeolus-build-ca.crt
 echo "Acquire::https::CAInfo \"$BUILD_CA\";" > /etc/apt/apt.conf.d/99ca
 export CURL_CA_BUNDLE="$BUILD_CA" GIT_SSL_CAINFO="$BUILD_CA"
@@ -69,19 +56,18 @@ S="https://snapshot.ubuntu.com/ubuntu/$APT_SNAPSHOT"
 printf 'deb %s jammy main universe\ndeb %s jammy-updates main universe\ndeb %s jammy-security main universe\n' "$S" "$S" "$S" > /etc/apt/sources.list
 rm -f /etc/apt/sources.list.d/*
 apt-get update -qq --error-on=any
-# No libssl/libsodium/libunbound/libzmq/libboost/libexpat/libevent -dev packages: those come from deps.env.
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
   patchelf bzip2 xz-utils file libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
   libseccomp-dev >/dev/null
 NP=$(nproc)
-P=/src/linux/work/prefix                        # static dependency prefix (cached between builds)
+P=/src/linux/work/prefix
 BLD=/tmp/deps
 MAP="-ffile-prefix-map=/src=. -ffile-prefix-map=$BLD=deps -ffile-prefix-map=/tmp=tmp"
 HARD="-O2 -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2"
 export PKG_CONFIG_PATH="$P/lib/pkgconfig"
 STAMP="$P/.complete-$(cat /src/linux/deps.env /src/linux/build_portable.sh | sha256sum | cut -c1-16)"
 
-unpack() {  # <file> -> prints the directory
+unpack() {
   local D="$BLD/$(basename "$1" | sed -E 's/\.(orig\.)?tar\.(gz|bz2|xz)$//')"
   rm -rf "$D" && mkdir -p "$D" && tar -xf "$SRC/$1" -C "$D" --strip-components 1 --no-same-owner && echo "$D"
 }
@@ -99,7 +85,6 @@ if [ ! -f "$STAMP" ]; then
   D=$(unpack "$UNBOUND_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
       --with-libunbound-only --with-ssl="$P" --with-libexpat="$P" --with-libevent=no --without-pyunbound \
       --without-pythonmodule --disable-flto --with-pthreads --sysconfdir=/etc && make -j$NP >/dev/null && make install >/dev/null)
-  # zeromq (Zephyr's CMake requires it; the wallet does not use it)
   D=$(unpack "$ZEROMQ_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
       --without-libsodium --disable-curve --without-docs --disable-Werror && make -j$NP src/libzmq.la >/dev/null &&
     make install-libLTLIBRARIES install-includeHEADERS install-pkgconfigDATA >/dev/null)
@@ -132,7 +117,6 @@ cmake -S /src/engine -B $EB -DCMAKE_BUILD_TYPE=Release -DZEPHYR_CPP=/src/zephyr-
   -DAEOLUS_STATIC_DEPS=ON "${DEPS_ARGS[@]}" -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" >/dev/null
 cmake --build $EB -j$NP >/dev/null
 
-# tor: statically linked against the pinned OpenSSL and libevent; seccomp sandbox compiled in
 rm -rf /tmp/tor && mkdir /tmp/tor && tar -xzf "$SRC/$TOR_FILE" -C /tmp/tor --strip-components=1 --no-same-owner
 (cd /tmp/tor && CFLAGS="-O2 $MAP" ./configure -q --disable-asciidoc --disable-manpage --disable-html-manual \
    --disable-unittests --disable-systemd --disable-lzma --disable-zstd --disable-module-relay --disable-module-dirauth \
@@ -149,7 +133,6 @@ for B in $BIN/aeolus-engine $BIN/tor; do
   patchelf --set-rpath '$ORIGIN/lib' $B
 done
 for L in $BIN/lib/*.so*; do patchelf --set-rpath '$ORIGIN' $L; done
-# none of the pinned libraries may come from the system
 if ls $BIN/lib | grep -Eq '^lib(ssl|crypto|sodium|unbound|zmq|boost|icu|expat|event|z\.so)'; then
   echo "ERROR: a system copy of a pinned library was bundled:" >&2; ls $BIN/lib >&2; exit 1
 fi

@@ -12,7 +12,6 @@ const WATCHES = [
   ['--session', 'org.xfce.ScreenSaver'],
 ];
 
-/** True if a gdbus monitor line means "the screen is locking". */
 function isLockLine(line) {
   const s = String(line);
   if (/\.Session\.Lock \(\)/.test(s)) return true;
@@ -33,7 +32,7 @@ function watchScreenLock(onLock, { log = () => {}, gdbus = 'gdbus' } = {}) {
         env: { PATH: process.env.PATH || '/usr/bin:/bin', DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || '', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || '', LANG: 'C.UTF-8' },
       });
     } catch (_) { continue; }
-    p.on('error', (e) => log('screen-lock watch ' + dest + ' failed (' + e.code + ')'));   // gdbus not installed
+    p.on('error', (e) => log('screen-lock watch ' + dest + ' failed (' + e.code + ')'));
     p.on('exit', (code) => { if (!stopped && code) log('screen-lock watch ' + dest + ' ended (' + code + ')'); });
     readline.createInterface({ input: p.stdout }).on('line', (l) => { if (isLockLine(l)) onLock(dest); });
     procs.push(p);

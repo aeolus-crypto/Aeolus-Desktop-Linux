@@ -1,6 +1,4 @@
 'use strict';
-// The Electron fuses turn off --inspect, NODE_OPTIONS and ELECTRON_RUN_AS_NODE, but remote debugging has no
-// fuse and would let any local program drive the unlocked page, so release builds refuse those switches.
 
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -29,8 +27,7 @@ function install(app) {
   });
 }
 
-// The file URL for an app://aeolus/ address, or null. A backslash is refused because file URLs read it as a
-// slash, so "..\\" would climb out of the page's folder.
+// a backslash would escape the page folder
 function pageFile(www, address) {
   let rel;
   try {

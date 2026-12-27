@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Builds aeolus-engine for this desktop host. Run zephyr-engine/scripts/setup_tree.sh (ZIOS_BACKPORTS=1)
-# and zephyr-engine/scripts/build_zephyr_desktop.sh first.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ZE="$ROOT/zephyr-engine"
