@@ -61,7 +61,7 @@
 
   function sidebar() {
     var s = el('aside', { id: 'dsk-side' });
-    s.innerHTML = '<div class="brand"><img src="aeolus_logo.png" alt=""><div><div class="n">Aeolus Wallet</div><div class="s">v1.1.1</div></div></div>' +
+    s.innerHTML = '<div class="brand"><img src="aeolus_logo.png" alt=""><div><div class="n">Aeolus Wallet</div><div class="s">v1.3.2</div></div></div>' +
       '<nav>' + TABS.map(function (t) { return '<button class="it" data-tab="' + t.id + '">' + ICON[t.icon] + '<span>' + t.label + '</span></button>'; }).join('') + '</nav>' +
       '<div class="grow"></div>' +
       '<div class="stat"><div class="r"><span><span class="dot" id="dsk-s-dot"></span>Node</span><span class="v" id="dsk-s-node">—</span></div>' +
@@ -501,7 +501,7 @@
       '<div class="seg"><button data-m="off">Off</button><button data-m="onion">Onion node</button><button data-m="all">All traffic</button></div></div>' +
       '<div id="dsk-nodekeys"></div>' +
       '<div class="row"><div><div style="font-weight:600">Key storage</div><div class="sub" id="dsk-key-sub">—</div></div><span id="dsk-key-st">—</span></div>' +
-      '<div class="row"><div><div style="font-weight:600">Version</div><div class="sub" id="dsk-eng-sub">Zephyr v2.3.0 wallet engine</div></div><span>Aeolus Wallet v1.1.1</span></div>' +
+      '<div class="row"><div><div style="font-weight:600">Version</div><div class="sub" id="dsk-eng-sub">Zephyr v2.3.0 wallet engine</div></div><span>Aeolus Wallet v1.3.2</span></div>' +
       '<div class="row" id="dsk-run-bg"><div><div style="font-weight:600">Keep running when closed</div><div class="sub">Closing the window hides Aeolus to the tray so it keeps syncing. Quit from the tray menu, with Ctrl+Q or below.</div></div>' +
       '<div class="seg"><button data-p="run_in_bg" data-v="0">Off</button><button data-p="run_in_bg" data-v="1">On</button></div></div>' +
       '<div class="row" id="dsk-lock-idle"><div><div style="font-weight:600">Auto-lock</div><div class="sub">Lock after this long without using the wallet. It also locks when your screen locks or the computer sleeps.</div></div>' +
@@ -675,7 +675,7 @@
       expireStalePending();
       var box = $('recent-txs'); if (!box) return;
       if (!Array.isArray(W.transactions)) W.transactions = [];
-      var txs = W.transactions.slice(0, 2);
+      var cmb = _combineIndex(), txs = W.transactions.filter(function (t) { return !(t && cmb[t.txid]); }).slice(0, 2);
       var msg = W.scanHeight > 0 ? 'No transactions found' : 'Sync wallet to see transactions';
       box.innerHTML = txs.length ? txs.map(function (tx) { return safeTxRow(tx, false); }).join('')
         : '<div style="font-size:13px;color:var(--muted);text-align:center;padding:24px 0">' + msg + '</div>';
@@ -763,7 +763,7 @@
     };
   }
 
-  var VER = 'v1.1.1';
+  var VER = 'v1.3.2';
   var IC = {
     copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     fp: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 11c0 3.5-1 6.5-3 9"/><path d="M8.5 5.5A7 7 0 0 1 19 11c0 2-.2 4-.8 5.8"/><path d="M5 9a7 7 0 0 1 1.3-2.5"/><path d="M5 13c0 1.6-.3 3-1 4.4"/><path d="M15 12c0 3-.6 5.6-1.8 7.8"/><path d="M9 12a3 3 0 0 1 6 0"/></svg>'
@@ -915,6 +915,7 @@
     var ph = document.querySelector('#page-swap .ph'); if (!ph || $('m-mint')) return;
     var sub = ph.querySelector('h2 + div'); if (sub) sub.textContent = 'Convert between Zephyr assets at the protocol rate. No third party.';
     ph.appendChild(el('div', { class: 'm-mint', id: 'm-mint' }, '<span class="k">Minting right now</span><span class="mp" id="m-mint-zsd"><i></i>ZSD …</span><span class="mp" id="m-mint-zrs"><i></i>ZRS …</span>'));
+    $('sw-btn').before($('sw-combine'));   // the header has no room for it next to the minting state
     var rr = $('sw-rr'); if (rr && rr.parentNode) rr.parentNode.style.display = 'none';
   }
   function mintState(rr, ma) {
@@ -949,7 +950,7 @@
     if (ver) { var vs = ver.querySelector('span'); if (vs) vs.textContent = 'Aeolus Wallet ' + VER; }
     var colA = el('div', { class: 'm-col' }), colB = el('div', { class: 'm-col' });
     colA.appendChild(grp('Security', [rows['Change PIN'], rows['Fingerprint Unlock'], dr[1], rows['View Seed Phrase']]));
-    colA.appendChild(grp('Wallet', [rows['Copy Address'], rows['Address Book'], rows['Display Currency'], rows['Combine Coins'], rows['Rescan Wallet'], resc, rows['History from Wallet Records']]));
+    colA.appendChild(grp('Wallet', [rows['Copy Address'], rows['Address Book'], rows['Display Currency'], rows['Rescan Wallet'], resc, rows['History from Wallet Records']]));
     colB.appendChild(grp('Privacy &amp; network', [dr[0], $('dsk-nodekeys'), rows['Node / RPC'], rows['Auto-Sync Interval']]));
     colB.appendChild(grp('Background &amp; auto-lock', [rows['Background Sync'], rows['Payment Alerts'], $('dsk-run-bg'), $('dsk-lock-idle'), $('dsk-lock-hide'), $('dsk-quit-row')]));
     colB.appendChild(grp('About', [ver, rows['Email Debug Log'], rows['Delete Wallet']]));
