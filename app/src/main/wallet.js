@@ -8,7 +8,7 @@ const txConfigShape = (j) => {
   if (typeof j !== 'string' || Buffer.byteLength(j) > 64 * 1024) return false;
   try { const v = JSON.parse(j); return v !== null && typeof v === 'object' && !Array.isArray(v); } catch (_) { return false; }
 };
-const { writeAtomic } = require('../core/sealed');
+const { writeAtomic, retryBusy } = require('../core/sealed');
 const nodes = require('../core/nodes');
 const vaultkey = require('../core/vaultkey');
 const { Combine } = require('./combine');
@@ -99,7 +99,7 @@ class WalletPlugin {
 
   _setScan(scan) {
     if (scan) writeAtomic(this.scanFile, JSON.stringify(scan));
-    else fs.rmSync(this.scanFile, { force: true });
+    else retryBusy(() => fs.rmSync(this.scanFile, { force: true }));
     this._scan = scan;
   }
 
@@ -161,7 +161,7 @@ class WalletPlugin {
     for (const n of names) {
       const f = path.join(this.dir, n);
       try { fs.writeFileSync(f, crypto.randomBytes(fs.statSync(f).size)); } catch (_) {}
-      try { fs.rmSync(f, { force: true }); } catch (e) { this.log('could not delete ' + n + ': ' + e.code); }
+      try { retryBusy(() => fs.rmSync(f, { force: true })); } catch (e) { this.log('could not delete ' + n + ': ' + e.code); }
     }
   }
 
@@ -277,7 +277,7 @@ class WalletPlugin {
     const restoreHeight = Math.max(0, Math.floor(Number(config.restoreHeight)) || 0);
     const before = this.scan, aside = this.walletFile + '.old', had = this.hasWallet;
     this._setScan({ hold: had || this.hasOldWallet || !!(before && before.hold) });
-    if (had) fs.renameSync(this.walletFile, aside);
+    if (had) retryBusy(() => fs.renameSync(this.walletFile, aside));
     try {
       await this._call('create', { file: this.walletFile, password, mnemonic, restoreHeight });
       this.open = true;
@@ -289,7 +289,7 @@ class WalletPlugin {
       try { await this.engine.call('close'); } catch (_) {}
       this._lost();
       this._remove((n) => n === 'wallet.zph' || /^wallet\.zph\..*\.tmp$/.test(n));
-      if (had) fs.renameSync(aside, this.walletFile);
+      if (had) retryBusy(() => fs.renameSync(aside, this.walletFile));
       try { this._setScan(had ? before : this._scan); } catch (_) {}
       throw e;
     }
