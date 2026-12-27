@@ -68,3 +68,10 @@ test('release signing and verification scripts exist and keys folder has no priv
     assert.ok(!/PRIVATE KEY/.test(t), f + ' holds a private key');
   }
 });
+
+test('the release notes name the files of this version', () => {
+  const v = 'v' + require('../package.json').version;
+  const notes = fs.readFileSync(path.join(__dirname, '..', '..', 'linux', 'release-notes.md'), 'utf8');
+  assert.deepStrictEqual([...new Set(notes.match(/v\d+\.\d+(\.\d+)?/g))], [v]);
+  for (const f of ['amd64.deb', 'x86_64.AppImage', 'source.tar.gz']) assert.ok(notes.includes('Aeolus-Wallet-' + v + '-beta-' + f), f);
+});
