@@ -6,7 +6,6 @@ WORK="$ROOT/linux/work"
 SRC="$WORK/sources"
 
 if [ "${1:-}" != "--inside" ]; then
-  case "$UNBOUND_SHA256" in @*) echo "linux/deps.env: unbound pin not filled in" >&2; exit 1;; esac
   mkdir -p "$SRC"
   fetch() {
     local FILE="$1" SHA="$2" URLS="$3" U
@@ -21,21 +20,10 @@ if [ "${1:-}" != "--inside" ]; then
     echo "could not fetch $FILE with sha256 $SHA" >&2; exit 1
   }
   fetch "$OPENSSL_FILE" "$OPENSSL_SHA256" "$OPENSSL_URLS"
-  fetch "$SODIUM_FILE" "$SODIUM_SHA256" "$SODIUM_URLS"
-  fetch "$EXPAT_FILE" "$EXPAT_SHA256" "$EXPAT_URLS"
-  fetch "$UNBOUND_FILE" "$UNBOUND_SHA256" "$UNBOUND_URLS"
-  fetch "$ZEROMQ_FILE" "$ZEROMQ_SHA256" "$ZEROMQ_URLS"
-  fetch "$BOOST_FILE" "$BOOST_SHA256" "$BOOST_URLS"
+  fetch "$FFI_FILE" "$FFI_SHA256" "$FFI_URLS"
   fetch "$LIBEVENT_FILE" "$LIBEVENT_SHA256" "$LIBEVENT_URLS"
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
   fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
-  Z="$ROOT/zephyr-engine"
-  KEY="$(cd "$Z" && find patches scripts pins.env -type f -print0 | sort -z | xargs -0 cat | sha256sum)"
-  if [ "$(cat "$Z/work/ready" 2>/dev/null)" != "$KEY" ]; then
-    rm -f "$Z/work/ready"
-    ZIOS_BACKPORTS=1 "$Z/scripts/setup_tree.sh"
-    echo "$KEY" > "$Z/work/ready"
-  fi
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || stat -c %Y "$ROOT/README.md")}"
   CA="${BUILD_CA_BUNDLE:-}"
   for F in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do
@@ -57,8 +45,7 @@ printf 'deb %s jammy main universe\ndeb %s jammy-updates main universe\ndeb %s j
 rm -f /etc/apt/sources.list.d/*
 apt-get update -qq --error-on=any
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
-  patchelf bzip2 xz-utils file libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
-  libseccomp-dev >/dev/null
+  patchelf file libseccomp-dev >/dev/null
 NP=$(nproc)
 P=/src/linux/work/prefix
 BLD=/tmp/deps
@@ -77,21 +64,6 @@ if [ ! -f "$STAMP" ]; then
   D=$(unpack "$OPENSSL_FILE"); (cd "$D" && ./Configure linux-x86_64 no-shared no-dso no-engine no-tests no-docs \
       no-ssl3 no-weak-ssl-ciphers --prefix="$P" --libdir=lib --openssldir=/etc/ssl $CFLAGS >/dev/null &&
     make -j$NP build_libs >/dev/null && make install_dev >/dev/null)
-  D=$(unpack "$SODIUM_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic && make -j$NP >/dev/null && make install >/dev/null)
-  D=$(unpack "$EXPAT_FILE"); cmake -S "$D/expat" -B "$D/b" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" \
-    -DCMAKE_INSTALL_LIBDIR=lib -DEXPAT_SHARED_LIBS=OFF -DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF \
-    -DEXPAT_BUILD_TESTS=OFF -DEXPAT_BUILD_DOCS=OFF -DEXPAT_BUILD_FUZZERS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null
-  cmake --build "$D/b" -j$NP >/dev/null && cmake --install "$D/b" >/dev/null
-  D=$(unpack "$UNBOUND_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
-      --with-libunbound-only --with-ssl="$P" --with-libexpat="$P" --with-libevent=no --without-pyunbound \
-      --without-pythonmodule --disable-flto --with-pthreads --sysconfdir=/etc && make -j$NP >/dev/null && make install >/dev/null)
-  D=$(unpack "$ZEROMQ_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
-      --without-libsodium --disable-curve --without-docs --disable-Werror && make -j$NP src/libzmq.la >/dev/null &&
-    make install-libLTLIBRARIES install-includeHEADERS install-pkgconfigDATA >/dev/null)
-  D=$(unpack "$BOOST_FILE"); (cd "$D" && ./bootstrap.sh --without-icu \
-      --with-libraries=chrono,date_time,filesystem,locale,program_options,regex,serialization,system,thread >/dev/null &&
-    ./b2 -j$NP -d0 variant=release link=static runtime-link=shared threading=multi cxxstd=17 --layout=system \
-      boost.locale.icu=off cxxflags="$CXXFLAGS" cflags="$CFLAGS" --prefix="$P" install)
   D=$(unpack "$ZLIB_FILE"); (cd "$D" && ./configure --static --prefix="$P" >/dev/null && make -j$NP libz.a >/dev/null &&
     mkdir -p "$P/include" "$P/lib" && cp zlib.h zconf.h "$P/include/" && cp libz.a "$P/lib/")
   D=$(unpack "$LIBEVENT_FILE"); (cd "$D" && ./configure -q --prefix="$P" --disable-shared --enable-static --with-pic \
@@ -99,22 +71,13 @@ if [ ! -f "$STAMP" ]; then
   unset CFLAGS CXXFLAGS
   rm -f "$P"/lib/*.la; rm -rf "$BLD"; touch "$STAMP"
 fi
-echo "== static dependencies: OpenSSL $OPENSSL_VERSION, libsodium $SODIUM_VERSION, unbound $UNBOUND_VERSION, expat $EXPAT_VERSION, zeromq $ZEROMQ_VERSION, Boost $BOOST_VERSION, libevent $LIBEVENT_VERSION"
+echo "== static dependencies of tor: OpenSSL $OPENSSL_VERSION, libevent $LIBEVENT_VERSION, zlib $ZLIB_VERSION"
 
-export CMAKE_POLICY_VERSION_MINIMUM=3.5
-DEPS_ARGS=(-DCMAKE_PREFIX_PATH="$P" -DOPENSSL_ROOT_DIR="$P" -DOPENSSL_USE_STATIC_LIBS=ON -DBOOST_ROOT="$P"
-  -DBoost_NO_SYSTEM_PATHS=ON -DBoost_USE_STATIC_LIBS=ON -DBoost_NO_BOOST_CMAKE=ON)
-ZB=/src/zephyr-engine/work/build/zephyr-jammy
-cmake -S /src/zephyr-engine/work/zephyr -B $ZB -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DUSE_CCACHE=OFF \
-  -DUSE_DEVICE_TREZOR=OFF -DBUILD_DOCUMENTATION=OFF -DUSE_READLINE=OFF -DSTATIC=OFF "${DEPS_ARGS[@]}" \
-  -DARCH=x86-64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_FLAGS="-DFORCE_USE_HEAP=1 $MAP" -DCMAKE_CXX_FLAGS="$MAP" >/dev/null
-make -C $ZB -j$NP wallet cryptonote_protocol >/dev/null
+rm -rf /tmp/ffi && mkdir /tmp/ffi && tar -xzf "$SRC/$FFI_FILE" -C /tmp/ffi --strip-components=1 --no-same-owner
+cmp /tmp/ffi/include/zephyr_wallet_ffi.h /src/engine/third_party/zephyr_wallet_ffi.h
 EB=/src/linux/work/engine-build
-. /src/zephyr-engine/pins.env
-SOURCES="zephyr $ZEPHYR_TAG ${ZEPHYR_SHA:0:12}, zephyr-cpp ${ZEPHYR_CPP_SHA:0:12}, backports on, desktop Linux-x86_64"
-cmake -S /src/engine -B $EB -DCMAKE_BUILD_TYPE=Release -DZEPHYR_CPP=/src/zephyr-engine/work/zephyr-cpp \
-  -DZEPHYR_SRC=/src/zephyr-engine/work/zephyr -DZEPHYR_BUILD=$ZB -DZIOS_SOURCES="$SOURCES" \
-  -DAEOLUS_STATIC_DEPS=ON "${DEPS_ARGS[@]}" -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" >/dev/null
+rm -rf $EB
+cmake -S /src/engine -B $EB -DCMAKE_BUILD_TYPE=Release -DZEPHYR_FFI_LIB=/tmp/ffi/lib/libzephyr_wallet_ffi.a -DCMAKE_CXX_FLAGS="$MAP" >/dev/null
 cmake --build $EB -j$NP >/dev/null
 
 rm -rf /tmp/tor && mkdir /tmp/tor && tar -xzf "$SRC/$TOR_FILE" -C /tmp/tor --strip-components=1 --no-same-owner
@@ -132,18 +95,19 @@ for B in $BIN/aeolus-engine $BIN/tor; do
   ldd $B | awk '$3 ~ /^\// {print $1, $3}' | while read -r N L; do echo "$N" | grep -Eq "$SKIP" || cp -L "$L" $BIN/lib/$N; done
   patchelf --set-rpath '$ORIGIN/lib' $B
 done
+/src/engine/check_hardening.sh $BIN/aeolus-engine
 for L in $BIN/lib/*.so*; do patchelf --set-rpath '$ORIGIN' $L; done
-if ls $BIN/lib | grep -Eq '^lib(ssl|crypto|sodium|unbound|zmq|boost|icu|expat|event|z\.so)'; then
+if ls $BIN/lib | grep -Eq '^lib(ssl|crypto|event|z\.so|zephyr)'; then
   echo "ERROR: a system copy of a pinned library was bundled:" >&2; ls $BIN/lib >&2; exit 1
 fi
 {
   echo "built-from: $(git -C /src rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "image: $BUILD_IMAGE"; echo "apt-snapshot: $APT_SNAPSHOT"; echo "source-date-epoch: $SOURCE_DATE_EPOCH"
-  echo "openssl $OPENSSL_VERSION, libsodium $SODIUM_VERSION, unbound $UNBOUND_VERSION, expat $EXPAT_VERSION, zeromq $ZEROMQ_VERSION, boost $BOOST_VERSION, libevent $LIBEVENT_VERSION, zlib $ZLIB_VERSION, tor $TOR_VERSION"
+  echo "zephyr-wallet-ffi $FFI_VERSION, openssl $OPENSSL_VERSION, libevent $LIBEVENT_VERSION, zlib $ZLIB_VERSION, tor $TOR_VERSION"
   (cd $BIN && find . -type f ! -name BUILDINFO | LC_ALL=C sort | xargs sha256sum)
 } > $BIN/BUILDINFO
 touch -h -d "@$SOURCE_DATE_EPOCH" $BIN/* $BIN/lib/* $BIN/lib $BIN
-chown -R "$(stat -c %u:%g /src)" $BIN $EB $ZB $P 2>/dev/null || true
+chown -R "$(stat -c %u:%g /src)" $BIN $EB $P 2>/dev/null || true
 echo "== bundled helper libraries:"; ls $BIN/lib
 echo "== glibc needed:"; for f in $BIN/aeolus-engine $BIN/tor $BIN/lib/*; do objdump -T $f | grep -o 'GLIBC_[0-9.]*' ; done | sort -Vu | tail -1
 $BIN/aeolus-engine </dev/null | head -1; $BIN/tor --version | head -1

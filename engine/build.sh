@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
+# Development build. FFI_DIR is the unpacked zephyr-wallet-ffi release named in linux/deps.env; without it the
+# release is fetched and checked against its pinned sha256.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ZE="$ROOT/zephyr-engine"
-Z="$ZE/work/zephyr"; ZCPP="$ZE/work/zephyr-cpp"; ZB="$ZE/work/build/zephyr-desktop"
-. "$ZE/pins.env"
-BP="$(git -C "$Z" diff --quiet -- src/wallet/wallet2.cpp && echo off || echo on)"
-SOURCES="zephyr $ZEPHYR_TAG $(git -C "$Z" rev-parse --short=12 HEAD), zephyr-cpp $(git -C "$ZCPP" rev-parse --short=12 HEAD), backports $BP, desktop $(uname -s)-$(uname -m)"
+. "$ROOT/linux/deps.env"
 OUT="${OUT:-$ROOT/engine/build}"
-cmake -S "$ROOT/engine" -B "$OUT" -DCMAKE_BUILD_TYPE=Release \
-  -DZEPHYR_CPP="$ZCPP" -DZEPHYR_SRC="$Z" -DZEPHYR_BUILD="$ZB" -DZIOS_SOURCES="$SOURCES"
-cmake --build "$OUT" -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
-strip "$OUT/aeolus-engine" 2>/dev/null || true
+if [ -z "${FFI_DIR:-}" ]; then
+  SRC="$ROOT/linux/work/sources"; FFI_DIR="$ROOT/linux/work/ffi-$FFI_VERSION"
+  mkdir -p "$SRC" "$FFI_DIR"
+  echo "$FFI_SHA256  $SRC/$FFI_FILE" | sha256sum -c --quiet - 2>/dev/null ||
+    curl --proto '=https' --tlsv1.2 -fL --retry 3 -o "$SRC/$FFI_FILE" "$FFI_URLS"
+  echo "$FFI_SHA256  $SRC/$FFI_FILE" | sha256sum -c -
+  tar -xzf "$SRC/$FFI_FILE" -C "$FFI_DIR" --strip-components=1 --no-same-owner
+fi
+cmake -S "$ROOT/engine" -B "$OUT" -DCMAKE_BUILD_TYPE=Release -DZEPHYR_FFI_LIB="$FFI_DIR/lib/libzephyr_wallet_ffi.a"
+cmake --build "$OUT" -j"$(nproc)"
+strip "$OUT/aeolus-engine"
+"$ROOT/engine/check_hardening.sh" "$OUT/aeolus-engine"
 mkdir -p "$ROOT/app/resources/bin"
 cp "$OUT/aeolus-engine" "$ROOT/app/resources/bin/"
-ls -l "$ROOT/app/resources/bin/aeolus-engine"

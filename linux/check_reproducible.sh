@@ -6,7 +6,6 @@ REV="$(git -C "$ROOT" rev-parse HEAD)"
 for n in a b; do
   rm -rf "$W/$n"; git clone -q "$ROOT" "$W/$n"; git -C "$W/$n" checkout -q "$REV"
   mkdir -p "$W/$n/linux/work"; [ -d "$ROOT/linux/work/sources" ] && cp -a "$ROOT/linux/work/sources" "$W/$n/linux/work/"
-  [ -d "$ROOT/zephyr-engine/work" ] && cp -a "$ROOT/zephyr-engine/work" "$W/$n/zephyr-engine/" && rm -rf "$W/$n/zephyr-engine/work/build"
   "$W/$n/linux/build_release.sh" > "$W/$n.log" 2>&1 || { echo "build $n failed, see $W/$n.log" >&2; exit 1; }
 done
 sums() { (cd "$1" && find app/resources/bin app/dist -maxdepth 2 -type f \( -name '*.AppImage' -o -name '*.deb' -o -path '*resources/bin/*' \) | LC_ALL=C sort | xargs sha256sum); }

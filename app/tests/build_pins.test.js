@@ -19,7 +19,7 @@ const atLeast = (v, min) => { const a = ver(v), b = ver(min); for (let i = 0; i 
 
 test('every dependency is pinned by sha256 to https sources', () => {
   const e = env();
-  for (const n of ['OPENSSL', 'SODIUM', 'EXPAT', 'UNBOUND', 'ZEROMQ', 'BOOST', 'LIBEVENT', 'TOR', 'ZLIB']) {
+  for (const n of ['FFI', 'OPENSSL', 'LIBEVENT', 'TOR', 'ZLIB']) {
     assert.match(e[n + '_SHA256'] || '', /^[0-9a-f]{64}$/, n + ' sha256');
     assert.ok(e[n + '_FILE'] && e[n + '_VERSION'], n + ' file/version');
     const urls = (e[n + '_URLS'] || '').split(/\s+/).filter(Boolean);
@@ -31,8 +31,6 @@ test('every dependency is pinned by sha256 to https sources', () => {
 test('security-relevant versions are current', () => {
   const e = env();
   assert.ok(atLeast(e.OPENSSL_VERSION, '3.5.10') && !e.OPENSSL_VERSION.startsWith('3.0.'), 'OpenSSL on a supported line');
-  assert.ok(atLeast(e.SODIUM_VERSION, '1.0.20'), 'libsodium');
-  assert.ok(atLeast(e.UNBOUND_VERSION, '1.26.3'), 'unbound');
   assert.ok(atLeast(e.TOR_VERSION, '0.4.9.18'), 'tor');
 });
 
@@ -45,7 +43,18 @@ test('build image pinned by digest, apt from a snapshot, sources checked before 
   assert.match(s, /sha256sum -c/);
   assert.match(s, /SOURCE_DATE_EPOCH/);
   assert.match(s, /file-prefix-map/);
-  assert.ok(!/apt-get install[^]*?lib(ssl|sodium|unbound|zmq3|boost[a-z-]*|expat1|event)-dev/.test(s), 'no system copies of pinned libraries');
+  assert.ok(!/apt-get install[^]*?lib(ssl|event)-dev/.test(s), 'no system copies of pinned libraries');
+});
+
+test('the engine is the pinned release, the header is its own, and test builds stay out of a release', () => {
+  const crypto = require('crypto');
+  assert.strictEqual(env().FFI_SHA256, '5fb27b9e518b199d24ae05c5e897b7880d6dee3f927e1da04cc6ab467cb90d2a');
+  const h = fs.readFileSync(path.join(ROOT, 'engine', 'third_party', 'zephyr_wallet_ffi.h'));
+  assert.match(h.toString(), /Version 0\.9\.5\./);
+  assert.strictEqual(crypto.createHash('sha256').update(h).digest('hex'), '909cbc028d2da631130cff3eca4cf231dc441cd84bce3b848d43e58904fa0cdb');
+  assert.match(read('engine/CMakeLists.txt'), /option\(AEOLUS_TEST_STAGENET [^\n]* OFF\)/);
+  assert.ok(!/AEOLUS_TEST_STAGENET/.test(read('linux/build_portable.sh') + read('engine/build.sh') + read('linux/build_release.sh')));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'zephyr-engine', 'pins.env')));
 });
 
 test('no build outputs committed', () => {

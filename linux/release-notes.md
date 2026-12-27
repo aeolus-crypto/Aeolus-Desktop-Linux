@@ -1,24 +1,29 @@
-# Aeolus Wallet for Linux v1.3.2 BETA
+# Aeolus Wallet for Linux v1.4.0 BETA
 
 Aeolus is a non-custodial desktop wallet for Zephyr. Your keys and seed phrase stay on your own computer, so only you control your funds. Send, receive and swap from your desktop.
 
 **This is BETA software and still being tested.** Start with a small amount and write your seed phrase on paper. Never share it. If you lose it, nobody can recover it.
 
-## What's new in v1.3.2
-**Combine Coins**, a button on the Swap page. Many small payments, such as mining payouts, can be too many for one send or swap. This joins them into fewer, bigger coins at your own address.
-- You confirm once and see the estimated fee first. It then runs by itself, also while the wallet is locked, and you can stop it at any time.
-- Big coins are left alone. If the network has too few coins to mix with, smaller batches are made automatically.
-- Combined coins unlock after about 20 minutes. You find them in History under Type > Combine.
+## What's new in v1.4.0
+**A new wallet engine**, the same one the Aeolus phone apps already use.
 
-Balances now show everything you own. The part that is still unlocking is shown next to it.
+**What happens after the update**
+- Enter your PIN or passphrase the first time you open the app. A fingerprint is not enough this once.
+- Your wallet is then scanned one time. This can take a few minutes, or much longer if your wallet is old or you use Tor. You can lock or close the app, the scan goes on where it stopped.
+- Until the scan is finished you see your last known balance, and you can't send or swap.
+- Your coins, your addresses, your seed phrase and your PIN stay the same. The files of the old version stay on your computer until you delete the wallet.
+- Have your seed phrase on paper before you update, as always.
 
-If you use an older version, please update. Your wallet stays.
+**Good to know**
+- An incoming payment shows up once it is in a block, about two minutes after it was sent, no longer before.
+- If a node refuses a payment or does not answer, the app says that it may have gone out. Your coins are free again after about 20 minutes if it did not.
+- The setting "History from Wallet Records" is gone, the history always comes from the wallet now.
 
 ## Which file do I download?
 For 64-bit Intel or AMD PCs.
-- **Ubuntu, Debian or Mint:** Aeolus-Wallet-v1.3.2-beta-amd64.deb
-- **Other Linux:** Aeolus-Wallet-v1.3.2-beta-x86_64.AppImage
-- **Source code:** Aeolus-Wallet-v1.3.2-beta-source.tar.gz
+- **Ubuntu, Debian or Mint:** Aeolus-Wallet-v1.4.0-beta-amd64.deb
+- **Other Linux:** Aeolus-Wallet-v1.4.0-beta-x86_64.AppImage
+- **Source code:** Aeolus-Wallet-v1.4.0-beta-source.tar.gz
 
 ## SHA-256
 ```

@@ -7,14 +7,13 @@ ZEPHYR3E2UhHa4tqXWs3DBHpRbQBDrX8p4eK6F3R4iozWH4zBJeG2LicLtejgizbMW3tMvemM3X6iFTn
 ```
 
 A non-custodial Zephyr wallet for Linux desktops. It is an Electron app around `aeolus-engine`, a
-small helper process built on the same Zephyr wallet engine as the Aeolus iOS app. It has PIN or
+small helper process around zephyr-wallet-ffi, the Zephyr wallet engine that the Aeolus phone apps use too. It has PIN or
 passphrase unlock, encrypted local storage, optional fingerprint unlock (fprintd), a fixed node
 allowlist with TLS, and optional Tor.
 
 | Folder | What it is |
 |---|---|
-| `zephyr-engine/` | The pinned Zephyr engine sources, patch layers and its C interface |
-| `engine/` | `aeolus-engine`, the helper process over that interface |
+| `engine/` | `aeolus-engine`, the helper process that holds the keys. It links the pinned zephyr-wallet-ffi release, see `linux/deps.env` |
 | `app/` | The Electron app: main process, security core, page, tests and packaging config |
 | `linux/` | Portable, reproducible release build (Docker), signing and verification scripts |
 
@@ -31,14 +30,20 @@ Development build on Ubuntu 24.04 / Debian 13. Install Node.js 22.12 or newer fr
 own package is too old:
 
 ```sh
-sudo apt install build-essential cmake pkg-config git libboost-all-dev libssl-dev libsodium-dev \
-  libunbound-dev libzmq3-dev libexpat1-dev libhidapi-dev libusb-1.0-0-dev libunwind-dev liblzma-dev \
-  ccache tor patchelf python3
-(cd zephyr-engine && ZIOS_BACKPORTS=1 scripts/setup_tree.sh && scripts/build_zephyr_desktop.sh)
-engine/build.sh
+sudo apt install build-essential cmake curl tor patchelf python3
+engine/build.sh                                  # fetches the pinned engine library
 cd app && npm ci && scripts/bundle_bin.sh
 npm test
 npm run dist:linux
+```
+
+## Test against a real node
+
+`app/tests/real` runs the app's main process with the real engine on a private stagenet (`zephyrd-rs` from
+git.parnote.org/zephyr-ng/zephyr-rs). It needs a helper built with `-DAEOLUS_TEST_STAGENET=ON`, which a release never has:
+
+```sh
+ZEPHYRD_RS_BIN=... AEOLUS_TEST_ENGINE=... node --test --test-force-exit app/tests/real/*.test.js
 ```
 
 ## Run
