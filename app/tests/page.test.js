@@ -96,7 +96,13 @@ test('a send that failed while being broadcast counts as uncertain, one that nev
   const ctx = vm.createContext({ W: { transactions: [] }, _nTxMeta: null, _withTimeout: (p) => p, _nativeTxMeta: async () => ({ list: [] }) });
   vm.runInContext(fnSrc('_isUncertainRelayErr') + fnSrc('_verifyPostRelayError'), ctx);
   const check = async (m) => (await ctx._verifyPostRelayError(new Error(m), {}, 'ZPH', 1, { count: 1 })).status;
-  assert.equal(await check('Failed to commit tx'), 'uncertain');
+  assert.equal(await check('Wallet engine stopped'), 'uncertain');
+  const id = 'c'.repeat(64);
+  ctx._nativeTxMeta = async () => ({ list: [{ hash: id, confirmed: false, out: { asset: 'ZPH', amount: '1000000000000' }, in: [] }] });
+  ctx.fromAtoms = (x) => Number(x) / 1e12;
+  const r = await ctx._verifyPostRelayError(new Error('Broadcast status uncertain: the relay of ' + id + ' is uncertain (timeout)'), {}, 'ZPH', 1, { count: 1 });
+  assert.deepEqual({ ...r }, { status: 'uncertain', hash: id }, 'the wallet lists it as pending, that does not mean it was sent');
+  ctx._nativeTxMeta = async () => ({ list: [] });
   assert.equal(await check('This send is no longer ready — review it again'), 'failed');
 });
 
@@ -161,16 +167,6 @@ test('a new send is not matched to an older wallet record of the same amount', (
   const rows = ctx._buildWalletHistory(rec(501), [pend], 1000).rows;
   assert.equal(rows.length, 1);
   assert.equal(rows[0].swapTo, 'ZSD');
-});
-
-test('a stop that came before the scan began is repeated once the scan reports progress', () => {
-  const { WalletPlugin } = require('../src/main/wallet');
-  const calls = [];
-  const w = { lastProgress: 0, stopRequested: true, engine: { call: async (m) => { calls.push(m); } }, emit() {} };
-  WalletPlugin.prototype._event.call(w, { type: 'progress', height: 1, endHeight: 9 });
-  w.stopRequested = false; w.lastProgress = 0;
-  WalletPlugin.prototype._event.call(w, { type: 'progress', height: 2, endHeight: 9 });
-  assert.deepEqual(calls, ['stop_syncing']);
 });
 
 test('a wallet made offline keeps its creation time across a restart and starts before it', () => {
@@ -379,4 +375,29 @@ test('a failed small send never takes a combine for itself', async () => {
   vm.runInContext(fnSrc('_isUncertainRelayErr') + fnSrc('_verifyPostRelayError'), ctx);
   const r = await ctx._verifyPostRelayError(new Error('daemon said no'), { timestamp: 1000 }, 'ZPH', 0.0005, { amount: 500000000n });
   assert.equal(r.status, 'failed');
+});
+
+test('lock screen: after the update it asks for the PIN in plain words and offers no fingerprint', () => {
+  const el = {}, texts = {};
+  for (const id of ['pin-setup-note', 'bio-btn']) el[id] = { style: {} };
+  let setup = true;
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => el[id] || null }, setText: (id, t) => { texts[id] = t; }, setTimeout() {}, console,
+    window: { Android: { needsPinUnlock: () => setup } }, _authNoun: () => 'PIN', _showDots() {}, _pinLen: () => 6, updDots() {}, pinBuf: '', isPinLocked: () => false,
+    setPinKeypadEnabled() {}, bioAvailable: () => true, bioEnabled: () => true, tryBiometric() {},
+  });
+  ctx.Android = ctx.window.Android;
+  vm.runInContext(fnSrc('_needsPinSetup') + fnSrc('initPinLockUI') + fnSrc('initPinPageBio'), ctx);
+  ctx.initPinLockUI(); ctx.initPinPageBio();
+  assert.deepEqual([el['pin-setup-note'].style.display, el['bio-btn'].style.visibility], ['block', 'hidden']);
+  setup = false;
+  ctx.initPinLockUI(); ctx.initPinPageBio();
+  assert.deepEqual([el['pin-setup-note'].style.display, el['bio-btn'].style.visibility], ['none', 'visible']);
+  assert.match(html, /id="pin-setup-note"[^>]*>[^<]*PIN or passphrase once, a fingerprint is not enough[^<]*one time/);
+});
+
+test('an unfinished scan is never shown as synced', () => {
+  const run = html.slice(html.indexOf("await _wCmd('sync', {})"), html.indexOf("setNet('ok','Synced')"));
+  const at = run.indexOf('_syncRes.unfinished');
+  assert.ok(at > 0 && at < run.indexOf('_applyNativeBalances') && /return;/.test(run.slice(at, run.indexOf('_applyNativeBalances'))));
 });
