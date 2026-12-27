@@ -93,3 +93,10 @@ test('app:// addresses only reach files inside the page folder', () => {
   assert.match(main, /pageFile\(WWW, req\.url\)/);
   assert.ok(!/'file:\/\/'/.test(main), 'main.js builds a file URL itself');
 });
+
+test('sleep and wake-up reach a running combine, and it keeps the computer awake meanwhile', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(src, /'suspend', \(\) => \{ clearTimeout\(wake\); ctx\.wallet\.combine\.sleep\(true\);/);
+  assert.match(src, /'resume',[\s\S]{0,120}setTimeout\(\(\) => ctx\.wallet\.combine\.sleep\(false\), 5_000\)/);
+  assert.match(src, /keepAwake\(e\.state === 'start' \|\| e\.state === 'batch'\)/);
+});

@@ -3789,7 +3789,7 @@ async function _verifyPostRelayError(err, optTx, asset, amt, prep){
     var list = (meta && meta.list) || [];
     for(var i = 0; i < list.length; i++){
       var w = list[i];
-      if(!w || !w.out || !w.hash || w.failed) continue;
+      if(!w || !w.out || !w.hash || w.failed || w.out.self) continue;   // self: a combine, not this send
       var wAsset = w.out.asset === 'ZEPH' ? 'ZPH' : w.out.asset;
       if(wAsset !== asset) continue;
       var alreadyTracked = (W.transactions || []).some(function(t){ return t !== optTx && t.txid === w.hash; });

@@ -374,3 +374,11 @@ test('one version everywhere, and deleting the wallet also forgets its combines'
   }
   assert.match(html, /'zw_combines',/);
 });
+
+test('a failed small send never takes a combine for itself', async () => {
+  const ctx = vm.createContext({ BigInt, Number, Math, String, Date, W: { transactions: [] }, _nTxMeta: null, _withTimeout: (p) => p, fromAtoms: (x) => Number(x) / 1e12,
+    _nativeTxMeta: async () => ({ list: [{ hash: H1, timestamp: 1000, confirmed: false, out: { asset: 'ZPH', amount: '0', self: true }, in: [] }] }) });
+  vm.runInContext(fnSrc('_isUncertainRelayErr') + fnSrc('_verifyPostRelayError'), ctx);
+  const r = await ctx._verifyPostRelayError(new Error('daemon said no'), { timestamp: 1000 }, 'ZPH', 0.0005, { amount: 500000000n });
+  assert.equal(r.status, 'failed');
+});
