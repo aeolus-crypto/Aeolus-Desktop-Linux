@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Development build. FFI_DIR is the unpacked zephyr-wallet-ffi release named in linux/deps.env; without it the
-# release is fetched and checked against its pinned sha256.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/linux/deps.env"

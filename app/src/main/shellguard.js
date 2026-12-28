@@ -27,7 +27,6 @@ function install(app) {
   });
 }
 
-// a backslash would escape the page folder
 function pageFile(www, address) {
   let rel;
   try {

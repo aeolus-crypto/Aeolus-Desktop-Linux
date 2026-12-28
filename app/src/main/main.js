@@ -27,7 +27,6 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 const { install: installGuards, pageFile } = require('./shellguard');
 installGuards(app);
-// would download outside Tor
 app.on('session-created', (s) => { s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); });
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false } }]);
@@ -61,7 +60,6 @@ function setUp() {
   const authStore = new SealedStore(sealer, 'auth');
   const auth = new NativeAuth(authStore, biometricOn);
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
-  // not sget: a read error must not reset the choice
   try { if (settings.get('tor_default_v2') !== true) settings.update({ tor_mode: 'off', tor_default_v2: true }); } catch (e) { log('settings: ' + e.message); }
   const torMode = torModeReader(settings);
   const pins = new SealedStore(sealer, 'pins');
@@ -489,7 +487,6 @@ async function wipeAll() {
   return { ok: true };
 }
 
-// in 'all' mode nothing may go out directly
 let proxyQ = Promise.resolve();
 function applyProxy() {
   proxyQ = proxyQ.then(async () => {

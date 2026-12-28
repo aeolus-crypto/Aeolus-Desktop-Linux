@@ -27,7 +27,7 @@ linux/build_release.sh      # engine + tor in Docker, then tests, then app/dist/
 ```
 
 Development build on Ubuntu 24.04 / Debian 13. Install Node.js 22.12 or newer from nodejs.org first; Ubuntu's
-own package is too old:
+own package is too old. `FFI_DIR` may name an unpacked zephyr-wallet-ffi release to use instead of fetching it:
 
 ```sh
 sudo apt install build-essential cmake curl tor patchelf python3
@@ -36,6 +36,14 @@ cd app && npm ci && scripts/bundle_bin.sh
 npm test
 npm run dist:linux
 ```
+
+## Where the pinned hashes come from
+
+`linux/deps.env` names every archive with its sha256; the build stops at a mismatch.
+
+- OpenSSL: upstream signature, GPG key B146 647E 45A7 B339 47AB 226B 2A2C 87D1 6169 2D40 from Ubuntu's signed source package.
+- zephyr-wallet-ffi: `SHA256SUMS.asc` of the release, GPG key 31DA 39AB 43E0 CA67 F1F3 A661 BA2A FF22 DF8A 4A13.
+- libevent and tor: identical to Ubuntu's source archives, listed in its signed Sources index.
 
 ## Test against a real node
 

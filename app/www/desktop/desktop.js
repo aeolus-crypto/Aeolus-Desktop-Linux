@@ -125,7 +125,6 @@
       return r;
     };
   }
-  // unchanged writes would loop the observer
   function onionName() {
     var RE = /(https?:\/\/)?aeolusapp73rry66dbykwbigrkxtreexlqckguc3n5ityz2znnrrlqyd\.onion(:17767)?/g, RE2 = /Aeolus\.Onion/g;
     var fix = function (root) {

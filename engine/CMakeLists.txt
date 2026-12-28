@@ -1,4 +1,3 @@
-# Built by linux/build_portable.sh or engine/build.sh.
 cmake_minimum_required(VERSION 3.16)
 project(aeolus_engine CXX)
 
@@ -22,7 +21,6 @@ if(AEOLUS_TEST_STAGENET)
 endif()
 target_link_libraries(aeolus-engine PRIVATE "${ZEPHYR_FFI_LIB}" Threads::Threads ${CMAKE_DL_LIBS} m)
 
-# engine/check_hardening.sh verifies the result.
 include(CheckPIESupported)
 check_pie_supported()
 set_target_properties(aeolus-engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -35,7 +33,6 @@ foreach(flag -fstack-clash-protection -fcf-protection)
     list(APPEND AEOLUS_HARDEN_CFLAGS ${flag})
   endif()
 endforeach()
-# FORTIFY needs optimisation; undefine first so a distribution default (2) doesn't clash with ours.
 target_compile_options(aeolus-engine PRIVATE ${AEOLUS_HARDEN_CFLAGS}
   $<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2>)
 target_compile_definitions(aeolus-engine PRIVATE _GLIBCXX_ASSERTIONS)

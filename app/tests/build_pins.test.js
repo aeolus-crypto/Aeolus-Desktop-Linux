@@ -9,7 +9,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 function env() {
   const out = {};
   for (const l of read('linux/deps.env').split('\n')) {
-    const m = /^([A-Z0-9_]+)=("?)(.*?)\2(\s+#.*)?$/.exec(l.trim());
+    const m = /^([A-Z0-9_]+)=("?)(.*?)\2$/.exec(l.trim());
     if (m) out[m[1]] = m[3];
   }
   return out;
