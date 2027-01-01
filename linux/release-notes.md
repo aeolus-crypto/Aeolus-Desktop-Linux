@@ -16,7 +16,7 @@ Aeolus is a non-custodial desktop wallet for Zephyr. Your keys and seed phrase s
 - Your three biggest coins are left as they are, so you can still send while the joined coins are locked for about 20 minutes.
 - With 100 or more small coins, the app offers Combine on the Home page.
 
-**Coming from v1.3.2 or older?** Have your seed phrase ready, enter your PIN or passphrase once, and let the app scan your wallet one time. Until then you can't send or swap.
+**Coming from version 1.3.2 or older?** Have your seed phrase ready, enter your PIN or passphrase once, and let the app scan your wallet one time. Until then you can't send or swap.
 
 ## Which file do I download?
 For 64-bit Intel or AMD PCs with Ubuntu 22.04, Debian 12, Mint 21, Fedora 35 or newer, the same as before.
