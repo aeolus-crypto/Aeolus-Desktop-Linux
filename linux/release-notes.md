@@ -13,7 +13,7 @@ Aeolus is a non-custodial desktop wallet for Zephyr. Your keys and seed phrase s
 - If the connection is lost, it waits up to an hour and goes on by itself.
 - If you lock the app while the first batch is being prepared, that work is kept.
 - If a batch gets no clear answer from the node, its coins are left alone and the next batch goes on.
-- Your three biggest coins are left as they are, so you can still send while the joined coins are locked for about 20 minutes.
+- A few big coins always stay free, so you can still send while the joined coins are locked for about 20 minutes.
 - With 100 or more small coins, the app offers Combine on the Home page.
 
 **Coming from version 1.3.2 or older?** Have your seed phrase ready, enter your PIN or passphrase once, and let the app scan your wallet one time. Until then you can't send or swap.
